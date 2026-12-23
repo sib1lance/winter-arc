@@ -6,11 +6,11 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="Winter Arc">
+<meta name="apple-mobile-web-app-title" content="Moje Treningi">
 <meta name="theme-color" content="#09090B">
 <meta name="color-scheme" content="dark">
 <meta name="format-detection" content="telephone=no">
-<title>Winter Arc</title>
+<title>Moje Treningi</title>
 <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
 <link rel="manifest" href="./manifest.json">
@@ -19,181 +19,18 @@
 <body>
 <div class="statusbar"></div>
 <main>
-  <div class="card alert" id="storageAlert" role="alert" hidden></div>
-
-  <!-- DZIŚ -->
-  <section id="tab-today">
-    <h1 id="dayTitle"></h1>
-    <p class="sub" id="daySub"></p>
-
-    <div class="daynav">
-      <button type="button" id="prevDay" aria-label="Poprzedni dzień">‹</button>
-      <div class="label"><b id="dateMain"></b><span id="dateRel"></span></div>
-      <button type="button" id="nextDay" aria-label="Następny dzień">›</button>
-    </div>
-    <div class="status" id="dayStatus" role="status"></div>
-    <button type="button" class="link" id="goToday" hidden>Wróć do dziś</button>
-    <div id="dayForm">
-
-    <div class="card">
-      <div class="head"><h2>Waga poranna</h2><span class="value" id="weightHint"></span></div>
-      <label class="field">
-        <input id="weight" type="text" inputmode="decimal" autocomplete="off" enterkeyhint="done" aria-label="Waga w kilogramach">
-        <span>kg</span>
-      </label>
-      <p class="sub" id="goalHint"></p>
-    </div>
-
-    <div class="card">
-      <div class="head"><h2>Kroki</h2><span class="value" id="stepsHint"></span></div>
-      <input id="steps" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="0" aria-label="Liczba kroków" style="font-size:22px">
-      <div class="bar"><i id="stepsBar"></i></div>
-    </div>
-
-    <div class="card">
-      <button type="button" class="wide" id="gym" aria-pressed="false"></button>
-    </div>
-
-    <div class="card">
-      <div class="head"><h2>Czytanie</h2><span class="value" id="readHint"></span></div>
-      <div class="row">
-        <input id="pages" type="text" inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="Strony w tym dniu" aria-label="Liczba stron w tym dniu">
-        <button type="button" data-add="10">+10</button>
-        <button type="button" data-add="20">+20</button>
-      </div>
-      <div class="bar"><i id="readBar"></i></div>
-    </div>
-
-    <div class="card toggles" id="toggles"></div>
-    </div>
-
-    <div class="close">
-      <button type="button" class="wide on" id="closeDay">Zatwierdź dzień</button>
-      <div class="card" id="closeConfirm" hidden>
-        <p>Dzień jest pusty — zamknąć mimo to?</p>
-        <div class="stack" style="margin-top:10px">
-          <button type="button" id="closeYes">Zamknij pusty dzień</button>
-          <button type="button" id="closeNo">Anuluj</button>
-        </div>
-      </div>
-      <button type="button" class="wide quiet" id="reopenDay" hidden>Odblokuj do edycji</button>
-    </div>
-  </section>
-
-  <!-- TYDZIEŃ -->
-  <section id="tab-week" hidden>
-    <h1>Tydzień</h1>
-    <p class="sub" id="weekRange"></p>
-    <div class="weeknav">
-      <button type="button" id="prevWeek">‹ Poprz. tydz.</button>
-      <button type="button" id="nextWeek">Nast. tydz. ›</button>
-    </div>
-    <div class="card">
-      <div id="wClosed"></div>
-      <p class="sub" id="wDrafts"></p>
-    </div>
-
-    <div class="card">
-      <div class="head"><h2>Siłownia</h2></div>
-      <div class="big" id="wGym"></div>
-      <div class="blocks" id="wGymBlocks"></div>
-    </div>
-    <div class="card">
-      <div class="head"><h2>Czytanie</h2></div>
-      <div class="big" id="wRead"></div>
-      <div class="bar"><i id="wReadBar"></i></div>
-    </div>
-    <div class="card">
-      <div class="head"><h2>Średnia waga</h2><span class="value" id="wWeightCount"></span></div>
-      <div class="big" id="wWeight"></div>
-      <p class="sub" id="wDelta"></p>
-      <p class="sub" id="wGoal"></p>
-    </div>
-    <div class="card">
-      <div class="head"><h2>Średnie kroki</h2><span class="value" id="wStepsCount"></span></div>
-      <div class="big" id="wSteps"></div>
-      <div class="bar"><i id="wStepsBar"></i></div>
-    </div>
-    <div class="card">
-      <div class="head"><h2>Deficyt / białko</h2></div>
-      <div class="big" id="wDeficit"></div>
-      <div class="bar"><i id="wDeficitBar"></i></div>
-    </div>
-    <div class="card list"><h2>Dni tygodnia</h2><div id="weekDays"></div></div>
-  </section>
-
-  <!-- PROGRES -->
-  <section id="tab-progress" hidden>
-    <h1>Progres</h1>
-    <p class="sub">Trend i regularność</p>
-
-    <div class="card">
-      <div class="head"><h2>Postęp do celu</h2><span class="value" id="goalPct"></span></div>
-      <div id="goal"></div>
-    </div>
-
-    <div class="card">
-      <div class="head"><h2>Średnia waga tygodniowa</h2><span class="value" id="chartHint"></span></div>
-      <div class="seg full" role="group" aria-label="Zakres wykresu">
-        <button type="button" data-mode="goal">Z celem</button>
-        <button type="button" data-mode="trend">Trend</button>
-      </div>
-      <div id="chart"></div>
-    </div>
-
-    <div class="card">
-      <div class="head"><h2>Regularność</h2><span class="value" id="streak"></span></div>
-      <div class="heatwrap">
-        <div class="heatdays" aria-hidden="true"><span>Pn</span><span></span><span>Śr</span><span></span><span>Pt</span><span></span><span>Nd</span></div>
-        <div class="heat" id="heat"></div>
-      </div>
-      <div class="range"><span id="heatFrom"></span><span id="heatTo"></span></div>
-      <div class="legend"><span>Mniej</span><i class="l1"></i><i class="l2"></i><i class="l3"></i><span>Więcej</span><i class="open gap"></i><span>Otwarty</span></div>
-      <p class="note">Kolor mają tylko dni zatwierdzone. Liczone nawyki: kroki, siłownia, czytanie, deficyt, sen, nawodnienie.</p>
-      <div class="strip" id="heatDetail" hidden></div>
-    </div>
-
-    <div class="card list">
-      <h2>Historia dni</h2>
-      <div id="history"></div>
-      <button type="button" class="link" id="more">Pokaż więcej</button>
-    </div>
-
-    <div class="card">
-      <div class="head"><h2>Ustawienia</h2></div>
-      <label class="setting"><span>Cel wagowy (kg)</span><input type="text" inputmode="decimal" id="sTarget" autocomplete="off"></label>
-      <label class="setting"><span>Waga startowa (kg) — opcjonalnie</span><input type="text" inputmode="decimal" id="sStartWeight" autocomplete="off"></label>
-      <label class="setting"><span>Data startu</span><input type="date" id="sStart"></label>
-      <label class="setting"><span>Długość wyzwania (dni)</span><input type="text" inputmode="numeric" id="sDuration" autocomplete="off"></label>
-      <label class="setting"><span>Tygodniowy cel czytania (strony)</span><input type="text" inputmode="numeric" id="sReading" autocomplete="off"></label>
-      <label class="setting"><span>Dzienny cel kroków</span><input type="text" inputmode="numeric" id="sSteps" autocomplete="off"></label>
-    </div>
-
-    <div class="card">
-      <div class="head"><h2>Kopia zapasowa</h2></div>
-      <div class="stack">
-        <button type="button" id="exportBtn">Eksportuj dane (JSON)</button>
-        <button type="button" id="importBtn">Importuj dane (JSON)</button>
-      </div>
-      <input type="file" id="importFile" accept=".json,application/json" hidden>
-      <div id="importConfirm" hidden>
-        <p class="note" id="importInfo"></p>
-        <div class="stack" style="margin-top:10px">
-          <button type="button" class="on" id="importYes">Zastąp obecne dane</button>
-          <button type="button" id="importNo">Anuluj</button>
-        </div>
-      </div>
-      <p class="note" id="backupStatus" role="status"></p>
-    </div>
-  </section>
+  <div class="card alert" id="alert" role="alert" hidden></div>
+  <div id="view"></div>
 </main>
 
-<nav role="tablist">
-  <button type="button" role="tab" data-tab="today" aria-selected="true">Dziś</button>
-  <button type="button" role="tab" data-tab="week" aria-selected="false">Tydzień</button>
-  <button type="button" role="tab" data-tab="progress" aria-selected="false">Progres</button>
-</nav>
+<div class="activebar" id="activeBar" hidden><span id="barText"></span><button type="button" data-act="resume">Wróć</button></div>
 
+<nav>
+  <button type="button" data-act="tab" data-v="routines">Moje rutyny</button>
+  <button type="button" data-act="tab" data-v="history">Moje treningi</button>
+  <button type="button" data-act="tab" data-v="weight">Waga</button>
+</nav>
+<input type="file" id="importFile" accept=".json,application/json" hidden>
 <script src="./app.js"></script>
 </body>
 </html>

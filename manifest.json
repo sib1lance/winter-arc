@@ -1,6 +1,6 @@
 {
-  "name": "Winter Arc",
-  "short_name": "Winter Arc",
+  "name": "Moje Treningi",
+  "short_name": "Moje Treningi",
   "lang": "pl",
   "display": "standalone",
   "orientation": "portrait",
@@ -9,7 +9,15 @@
   "background_color": "#09090B",
   "theme_color": "#09090B",
   "icons": [
-    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png" }
+    {
+      "src": "./icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "./icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
   ]
 }

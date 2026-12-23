@@ -1,11 +1,12 @@
 "use strict";
 
-// Bump this on every deploy: v1 -> v2 -> v3 ...
-const CACHE_VERSION = "v1";
+// Bump this on every deploy: gym-v2 -> gym-v3 -> gym-v4 ...
+const CACHE_VERSION = "gym-v2";
 // Other projects on username.github.io share this origin, so keep the prefix.
 const PREFIX = "winter-arc-";
-const CACHE = PREFIX + CACHE_VERSION;
-const TIMEOUT_MS = 4000;
+const CACHE = CACHE_VERSION;
+const OLD_PREFIXES = ["gym-", PREFIX];   // PREFIX = caches of the earlier app
+const TIMEOUT_MS = 3000;
 
 const CORE = ["./", "./index.html", "./styles.css", "./app.js", "./manifest.json"];
 const ICONS = ["./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
@@ -28,7 +29,7 @@ self.addEventListener("install", event => {
 self.addEventListener("activate", event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(k => k.startsWith(PREFIX) && k !== CACHE).map(k => caches.delete(k)));
+    await Promise.all(keys.filter(k => k !== CACHE && OLD_PREFIXES.some(p => k.startsWith(p))).map(k => caches.delete(k)));
     await self.clients.claim();
   })());
 });
@@ -72,7 +73,7 @@ self.addEventListener("fetch", event => {
 
   if (request.mode === "navigate") {
     const isApp = bare === absolute("./") || bare === absolute("./index.html");
-    // other pages in the folder (icon-generator.html) go straight to the network
+    // other pages in the folder go straight to the network
     if (isApp) event.respondWith(networkFirst(request.url, absolute("./index.html")));
   } else if (CODE_URLS.includes(bare)) {
     // code is network first too, so new HTML is never paired with an old app.js

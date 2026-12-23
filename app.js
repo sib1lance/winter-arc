@@ -1,763 +1,800 @@
 "use strict";
 
 /* ==========================================================
-   1. CONFIG
+   1. PLAN  (fixed; edit here to change it)
    ========================================================== */
-const SCHEMA_VERSION = 2;   // v2 adds target/start weight and closed days; the storage key stays
-const STORAGE_KEY = "winterArc.v1";
-const GYM_GOAL = 3;
-const DEFAULT_SETTINGS = { startDate: "2027-01-01", duration: 90, readingGoal: 100, stepGoal: 10000, targetWeight: 85, startWeight: null };
-const LIMITS = {
-  weight: [30, 300], steps: [0, 100000], pages: [0, 2000],
-  duration: [1, 730], readingGoal: [1, 10000], stepGoal: [1, 100000]
+const STORAGE_KEY = "gym_tracker_state_v1";
+const LEGACY_KEY = "winterArc.v1";       // older app: body weights are copied once, never deleted
+const SCHEMA_VERSION = 1;
+
+const M = { quad: "Czworogłowy", glute: "Pośladki", ham: "Dwugłowy", abs: "Brzuch", chest: "Klatka piersiowa",
+  delts: "Barki", tri: "Triceps", back: "Plecy", bi: "Biceps", fore: "Przedramiona" };
+const muscles = (primary, secondary = []) =>
+  Object.fromEntries([...primary.map(k => [M[k], 1]), ...secondary.map(k => [M[k], 0.5])]);
+
+/* type: reps | dist | bw */
+const ex = (name, type, min, max, step, mus, extra = {}) => ({ name, type, min, max, step, muscles: mus, perHand: false, side: "", ...extra });
+const EXERCISES = {
+  squat_barbell: ex("Przysiad ze sztangą", "reps", 5, 6, 5, muscles(["quad", "glute"], ["ham", "abs"])),
+  incline_bench_barbell: ex("Wyciskanie na skosie (sztanga)", "reps", 8, 10, 2.5, muscles(["chest"], ["delts", "tri"])),
+  tbar_row: ex("Wiosłowanie T-Bar", "reps", 8, 10, 2.5, muscles(["back"], ["bi", "delts"])),
+  walking_lunges_db: ex("Wykroki chodzone (hantle)", "reps", 8, 10, 2.5, muscles(["quad", "glute"], ["ham", "abs"]), { perHand: true, side: "na nogę" }),
+  lateral_raise_db: ex("Wznosy bokiem (hantle)", "reps", 12, 15, 2.5, muscles(["delts"]), { perHand: true }),
+  pallof_press: ex("Pallof Press", "reps", 12, 12, 2.5, muscles(["abs"], ["delts"]), { side: "na stronę" }),
+  deadlift_trap_bar: ex("Martwy ciąg (Trap Bar)", "reps", 5, 6, 5, muscles(["glute", "quad"], ["ham", "back", "fore"])),
+  ohp_barbell: ex("OHP (wyciskanie żołnierskie)", "reps", 6, 8, 2.5, muscles(["delts"], ["tri", "abs"])),
+  lat_pulldown_wide: ex("Ściąganie drążka (Lat Pulldown)", "reps", 8, 10, 2.5, muscles(["back"], ["bi", "delts"])),
+  hip_thrust: ex("Hip Thrust", "reps", 10, 10, 5, muscles(["glute"], ["ham", "quad"])),
+  triceps_pushdown: ex("Prostowanie ramion (Triceps Pushdown)", "reps", 10, 12, 2.5, muscles(["tri"])),
+  cable_bicep_curl: ex("Uginanie ramion na wyciągu", "reps", 10, 12, 2.5, muscles(["bi"])),
+  farmers_walk: ex("Spacer farmera", "dist", 30, 40, 2.5, muscles(["fore", "back"], ["abs", "delts", "glute"]), { perHand: true }),
+  light_squat_barbell: ex("Lżejszy przysiad", "reps", 6, 8, 2.5, muscles(["quad", "glute"], ["ham", "abs"])),
+  incline_bench_db: ex("Wyciskanie na skosie (hantle)", "reps", 10, 12, 2.5, muscles(["chest"], ["delts", "tri"]), { perHand: true }),
+  lat_pulldown_close: ex("Ściąganie drążka wąsko", "reps", 8, 10, 2.5, muscles(["back"], ["bi", "delts"])),
+  face_pull: ex("Face Pull", "reps", 12, 15, 2.5, muscles(["delts"], ["back"])),
+  suitcase_carry: ex("Suitcase Carry", "dist", 30, 30, 2.5, muscles(["abs", "fore"], ["back", "glute"]), { side: "na stronę", singleHand: true }),
+  hanging_leg_raise: ex("Wznosy nóg w zwisie", "bw", 0, 0, 2.5, muscles(["abs"], ["fore"]))
 };
-/* To add a yes/no habit, add one line here. */
-const HABITS = [
-  { key: "deficit",   label: "Deficyt / białko dowiezione" },
-  { key: "sleep",     label: "Sen 7h+" },
-  { key: "hydration", label: "Nawodnienie / suple" }
+/* [exercise id, warmup sets, working sets] */
+const SPLITS = [
+  { id: "A", name: "SPLIT A", items: [["squat_barbell",4,4], ["incline_bench_barbell",3,3], ["tbar_row",2,3], ["walking_lunges_db",0,3], ["lateral_raise_db",0,3], ["pallof_press",0,3]] },
+  { id: "B", name: "SPLIT B", items: [["deadlift_trap_bar",4,4], ["ohp_barbell",1,3], ["lat_pulldown_wide",1,3], ["hip_thrust",1,3], ["triceps_pushdown",0,3], ["cable_bicep_curl",0,3], ["farmers_walk",0,3]] },
+  { id: "C", name: "SPLIT C", items: [["light_squat_barbell",4,3], ["incline_bench_db",1,3], ["lat_pulldown_close",1,3], ["face_pull",0,3], ["lateral_raise_db",0,4], ["suitcase_carry",0,3], ["hanging_leg_raise",0,3]] }
 ];
 
 /* ==========================================================
-   2. STATE
+   2. DATES AND FORMATTING  (local calendar days)
    ========================================================== */
-const State = {
-  data: null,          // loaded in init()
-  today: null,
-  selected: null,
-  tab: "today",
-  pendingImport: null,
-  week: null,          // Monday of the reviewed week; null = current week
-  chartMode: "goal",
-  heatDate: null,
-  historyLimit: 14,
-  confirmClose: false,
-
-  day(date) { return State.data.days[date] || {}; },
-
-  put(date, day) {
-    if (day.closed || hasData(day)) State.data.days[date] = { closed: false, closedAt: null, ...day };
-    else delete State.data.days[date];
-    Storage.save(State.data);
-  },
-
-  /* value === null removes the field. Closed days are read-only here, not only in the UI. */
-  setField(date, key, value) {
-    const day = { ...State.day(date) };
-    if (day.closed) return;
-    if (value === null) delete day[key]; else day[key] = value;
-    State.confirmClose = false;
-    State.put(date, day);
-  },
-
-  setClosed(date, closed) {
-    const now = new Date();
-    const time = String(now.getHours()).padStart(2, "0") + ":" + String(now.getMinutes()).padStart(2, "0");
-    State.confirmClose = false;
-    State.put(date, { ...State.day(date), closed, closedAt: closed ? time : null });
-  },
-
-  setSetting(key, value) {
-    State.data.settings[key] = value;
-    Storage.save(State.data);
-  }
+const Dates = {
+  iso(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); },
+  parse(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d, 12); },
+  isValid(s) { return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Dates.iso(Dates.parse(s)) === s; },
+  today() { return Dates.iso(new Date()); },
+  format(s, opts) { return new Intl.DateTimeFormat("pl-PL", opts).format(Dates.parse(s)); },
+  short(s) { return Dates.format(s, { day: "numeric", month: "short" }); },
+  long(s) { return Dates.format(s, { day: "numeric", month: "short", year: "numeric" }); },
+  time(ms) { const d = new Date(ms); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
 };
+const num = (v, max = 2) => v.toLocaleString("pl-PL", { maximumFractionDigits: max });
+const kg1 = v => v.toLocaleString("pl-PL", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const signed = v => (v > 0 ? "+" : v < 0 ? "−" : "±") + kg1(Math.abs(v));
+const mmss = sec => `${String(Math.floor(sec / 60)).padStart(2, "0")}:${String(Math.floor(sec % 60)).padStart(2, "0")}`;
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+/* "92,4" and "92.4" are both accepted. Returns null when empty, invalid or out of range. */
+function parseNum(value, min, max, decimals) {
+  if (value === null || value === undefined || value === "" || typeof value === "boolean") return null;
+  const n = Number(String(value).replace(/\s/g, "").replace(",", "."));
+  if (!Number.isFinite(n) || n < min || n > max) return null;
+  const f = 10 ** decimals;
+  return Math.round(n * f) / f;
+}
 
 /* ==========================================================
-   3. STORAGE
+   3. PROGRESSION AND CALCULATIONS  (pure functions)
    ========================================================== */
+const Progression = (() => {
+  const tidy = v => Math.round(v * 100) / 100;
+  const roundToStep = (x, step) => Math.round((Math.round(x / step) * step) * 10) / 10;
+  /* A real plate or dumbbell weight (multiple of 0.5 kg, e.g. 12 or 52.5) is kept as lifted.
+     Only odd values such as 81.25 are snapped to the step. */
+  const base = (x, step) => Number.isInteger(tidy(x * 2)) ? x : roundToStep(x, step);
+
+  /* sets: completed working sets [{w, r}] of the previous session */
+  function evaluate({ type, sets, required, max, step }) {
+    if (!sets || !sets.length) return null;
+    const values = sets.map(s => s.r);
+    if (type === "bw") return { kind: "bw", values, total: values.reduce((a, b) => a + b, 0) };
+    const heaviest = Math.max(...sets.map(s => s.w));
+    const top = base(heaviest, step);
+    const reason = sets.length < required ? "short"
+      : values.some(v => v < max) ? "below"
+      : sets.some(s => s.w < heaviest) ? "mixed" : "all";
+    return { kind: reason === "all" ? "increase" : "stay", reason, top, next: tidy(top + step), values, step, max, required };
+  }
+
+  /* kg volume of one set; carries and bodyweight count as 0 kg */
+  const setVolume = (x, s) => x.type !== "reps" ? 0 : s.w * s.r * (x.perHand ? 2 : 1) * (x.side ? 2 : 1);
+  const setMeters = (x, s) => x.type !== "dist" ? 0 : s.r * (x.side ? 2 : 1);
+
+  return { roundToStep, evaluate, setVolume, setMeters };
+})();
+
+const workingSets = entry => entry.sets.filter(s => !s.warm && s.done && s.r !== null && (EXERCISES[entry.exId].type === "bw" || s.w !== null));
+
+function totals(workout) {
+  let volume = 0, meters = 0, sets = 0, reps = 0, allPoints = 0;
+  const points = {};
+  for (const entry of workout.exercises) {
+    const x = EXERCISES[entry.exId];
+    for (const s of workingSets(entry)) {
+      sets++;
+      volume += Progression.setVolume(x, s);
+      meters += Progression.setMeters(x, s);
+      if (x.type === "bw") reps += s.r;
+      for (const [muscle, p] of Object.entries(x.muscles)) { points[muscle] = (points[muscle] || 0) + p; allPoints += p; }
+    }
+  }
+  const muscleShare = Object.entries(points)
+    .map(([name, p]) => ({ name, points: p, percent: p / allPoints * 100 }))
+    .sort((a, b) => b.points - a.points || a.name.localeCompare(b.name, "pl"));
+  return { volume, meters, sets, reps, muscles: muscleShare };
+}
+
+/* ==========================================================
+   4. STORAGE
+   ========================================================== */
+const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
+
 const Storage = {
   problem: "",
   locked: false,   // true = never overwrite what is already stored
 
   defaults() {
-    return { schemaVersion: SCHEMA_VERSION, settings: { ...DEFAULT_SETTINGS }, days: {}, meta: { lastExport: null } };
+    return { schemaVersion: SCHEMA_VERSION, app: "moje-treningi", workouts: [], activeWorkout: null,
+             bodyWeights: {}, targetWeight: 85, exerciseSteps: {}, lastExport: null };
   },
 
-  /* Returns clean data or throws. Used for both loading and import. */
+  cleanWorkout(w, active) {
+    if (!isObj(w) || typeof w.id !== "string" || !/^[\w-]{1,60}$/.test(w.id) || !Dates.isValid(w.date) ||
+        !SPLITS.some(s => s.id === w.split) || !Array.isArray(w.exercises)) return null;
+    const stamp = v => Number.isFinite(v) && v > 0 ? v : null;
+    const out = {
+      id: w.id, split: w.split, date: w.date, startedAt: stamp(w.startedAt) || Date.now(), completedAt: stamp(w.completedAt),
+      exercises: w.exercises.filter(e => isObj(e) && Object.hasOwn(EXERCISES, e.exId) && Array.isArray(e.sets)).map(e => ({
+        exId: e.exId,
+        mode: e.mode === "increase" || e.mode === "stay" ? e.mode : null,
+        sets: e.sets.filter(isObj).map(s => ({
+          w: parseNum(s.w, 0, 1000, 2), r: parseNum(s.r, 0, 10000, 0),
+          warm: s.warm === true, done: s.done === true, edited: s.edited === true
+        }))
+      }))
+    };
+    return active || out.completedAt ? out : null;
+  },
+
+  cleanWeights(raw) {
+    const out = {};
+    for (const [date, value] of Object.entries(isObj(raw) ? raw : {})) {
+      const kg = parseNum(value, 30, 300, 1);
+      if (Dates.isValid(date) && kg !== null) out[date] = kg;
+    }
+    return out;
+  },
+
+  /* Missing fields get defaults, so older states keep their workouts. Throws on foreign files. */
   normalize(raw) {
-    const isObj = v => v !== null && typeof v === "object" && !Array.isArray(v);
-    if (!isObj(raw) || !isObj(raw.days) || !Number.isInteger(raw.schemaVersion)) throw new Error("format");
+    if (!isObj(raw) || !Number.isInteger(raw.schemaVersion) || !Array.isArray(raw.workouts)) throw new Error("format");
     if (raw.schemaVersion > SCHEMA_VERSION) throw new Error("newer");
-    // v1 -> v2 needs no conversion: missing fields get defaults, missing "closed" means open.
     const data = Storage.defaults();
-    const s = isObj(raw.settings) ? raw.settings : {};
-    if (Dates.isValid(s.startDate)) data.settings.startDate = s.startDate;
-    for (const key of ["duration", "readingGoal", "stepGoal"]) {
-      const v = clean(s[key], LIMITS[key], 0);
-      if (v !== null) data.settings[key] = v;
+    data.workouts = raw.workouts.map(w => Storage.cleanWorkout(w, false)).filter(Boolean);
+    data.activeWorkout = Storage.cleanWorkout(raw.activeWorkout, true);
+    data.bodyWeights = Storage.cleanWeights(raw.bodyWeights);
+    data.targetWeight = parseNum(raw.targetWeight, 30, 300, 1) ?? 85;
+    for (const [id, step] of Object.entries(isObj(raw.exerciseSteps) ? raw.exerciseSteps : {})) {
+      if (Object.hasOwn(EXERCISES, id) && (step === 2.5 || step === 5)) data.exerciseSteps[id] = step;
     }
-    const target = clean(s.targetWeight, LIMITS.weight, 1);
-    if (target !== null) data.settings.targetWeight = target;
-    data.settings.startWeight = clean(s.startWeight, LIMITS.weight, 1);
-    for (const [date, day] of Object.entries(raw.days)) {
-      if (!Dates.isValid(date) || !isObj(day)) continue;
-      const out = {};
-      const w = clean(day.weight, LIMITS.weight, 1);
-      const st = clean(day.steps, LIMITS.steps, 0);
-      const p = clean(day.pages, LIMITS.pages, 0);
-      if (w !== null) out.weight = w;
-      if (st !== null) out.steps = st;
-      if (p !== null) out.pages = p;
-      if (day.gym === true) out.gym = true;
-      for (const h of HABITS) if (typeof day[h.key] === "boolean") out[h.key] = day[h.key];
-      out.closed = day.closed === true;
-      out.closedAt = out.closed && /^([01]\d|2[0-3]):[0-5]\d$/.test(day.closedAt) ? day.closedAt : null;
-      if (out.closed || hasData(out)) data.days[date] = out;
-    }
-    if (isObj(raw.meta) && Dates.isValid(raw.meta.lastExport)) data.meta.lastExport = raw.meta.lastExport;
+    if (Dates.isValid(raw.lastExport)) data.lastExport = raw.lastExport;
     return data;
+  },
+
+  /* Body weights and goal from a Winter Arc state or backup. */
+  fromLegacy(raw) {
+    if (!isObj(raw) || !isObj(raw.days) || !Number.isInteger(raw.schemaVersion)) return null;
+    const perDay = Object.fromEntries(Object.entries(raw.days).map(([d, v]) => [d, isObj(v) ? v.weight : null]));
+    return { bodyWeights: Storage.cleanWeights(perDay), targetWeight: parseNum(raw.settings && raw.settings.targetWeight, 30, 300, 1) };
   },
 
   load() {
     let text = null;
     try { text = localStorage.getItem(STORAGE_KEY); }
-    catch (e) { Storage.locked = true; Storage.problem = "Pamięć przeglądarki jest niedostępna. Wpisy nie zostaną zapisane."; }
-    if (text === null) return Storage.defaults();
-    try {
-      const raw = JSON.parse(text);
-      const data = Storage.normalize(raw);
-      if (raw.schemaVersion === 1) {
-        try { localStorage.setItem(STORAGE_KEY + ".v1backup", text); } catch (e) { /* best-effort */ }
+    catch (e) { Storage.locked = true; Storage.problem = "Pamięć przeglądarki jest niedostępna. Wpisy nie zostaną zapisane."; return Storage.defaults(); }
+    if (text !== null) {
+      try { return Storage.normalize(JSON.parse(text)); }
+      catch (e) {
+        Storage.locked = true;
+        Storage.problem = "Nie udało się odczytać zapisanych danych. Nic nie zostało nadpisane. Możesz zaimportować kopię w zakładce „Moje treningi”.";
+        return Storage.defaults();
       }
-      return data;
     }
-    catch (e) {
-      Storage.locked = true;
-      Storage.problem = e.message === "newer"
-        ? "Dane pochodzą z nowszej wersji aplikacji. Zaktualizuj ją — nic nie zostało nadpisane."
-        : "Nie udało się odczytać zapisanych danych. Nic nie zostało nadpisane. Zaimportuj kopię zapasową w zakładce Progres.";
-      return Storage.defaults();
-    }
-  },
-
-  save(data) {
-    if (Storage.locked) return false;
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(data)); return true; }
-    catch (e) { Storage.problem = "Nie udało się zapisać danych. Wyeksportuj kopię zapasową."; renderAlert(); return false; }
-  },
-
-  /* Import: keep a copy of whatever was there before, then replace it. */
-  replace(data) {
+    const data = Storage.defaults();
     try {
-      const old = localStorage.getItem(STORAGE_KEY);
-      if (old !== null) localStorage.setItem(STORAGE_KEY + ".backup", old);
-    } catch (e) { /* the backup copy is best-effort */ }
-    Storage.locked = false;
-    Storage.problem = "";
-    return Storage.save(data);
+      const old = Storage.fromLegacy(JSON.parse(localStorage.getItem(LEGACY_KEY)));
+      if (old) {
+        data.bodyWeights = old.bodyWeights;
+        data.targetWeight = old.targetWeight ?? data.targetWeight;
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+      }
+    } catch (e) { /* no usable older data */ }
+    return data;
+  },
+
+  save() {
+    if (Storage.locked) return false;
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); return true; }
+    catch (e) { Storage.problem = "Nie udało się zapisać danych. Wyeksportuj kopię zapasową."; renderAlert(); return false; }
   }
 };
 
 /* ==========================================================
-   4. DATES  (local calendar days as YYYY-MM-DD)
+   5. STATE AND QUERIES
    ========================================================== */
-const Dates = {
-  iso(d) {
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-  },
-  parse(s) { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d, 12); },
-  isValid(s) { return typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Dates.iso(Dates.parse(s)) === s; },
-  today() { return Dates.iso(new Date()); },
-  add(s, n) { const d = Dates.parse(s); d.setDate(d.getDate() + n); return Dates.iso(d); },
-  diff(a, b) { return Math.round((Dates.parse(b) - Dates.parse(a)) / 86400000); },
-  monday(s) { return Dates.add(s, -((Dates.parse(s).getDay() + 6) % 7)); },
-  week(monday) { return Array.from({ length: 7 }, (_, i) => Dates.add(monday, i)); },
-  format(s, opts) { return new Intl.DateTimeFormat("pl-PL", opts).format(Dates.parse(s)); },
-  short(s) { return Dates.format(s, { day: "numeric", month: "short" }); }
+let state = null;                      // persisted
+const ui = {                           // not persisted
+  tab: "routines", session: false, detail: null, confirm: null, message: "", hint: null,
+  chart: "goal", point: null, formDate: null, formKg: "", weightMsg: "", backupMsg: "", pendingImport: null, howOpen: false
 };
 
-/* ==========================================================
-   5. CALCULATIONS
-   ========================================================== */
-function clean(value, [min, max], decimals) {
-  if (value === null || value === undefined || value === "" || typeof value === "boolean") return null;
-  const n = Number(String(value).replace(/[\s\u00a0]/g, "").replace(",", "."));
-  if (!Number.isFinite(n) || n < min || n > max) return null;
-  const f = 10 ** decimals;
-  return Math.round(n * f) / f;
-}
-const fmtInt = n => Math.round(n).toLocaleString("pl-PL");
-const fmtKg = n => n.toFixed(1).replace(".", ",");
-const hasData = d => ["weight", "steps", "pages"].some(k => d[k] !== undefined) ||
-  d.gym === true || HABITS.some(h => typeof d[h.key] === "boolean");
-const statusOf = d => d.closed ? ["closed", "Zatwierdzony"] : hasData(d) ? ["open", "Otwarty"] : ["none", "Brak wpisu"];
-const tenths = v => Math.round(v * 10);
-const average = list => list.length ? list.reduce((a, b) => a + b, 0) / list.length : null;
-const pct = (v, goal) => Math.min(100, goal > 0 ? v / goal * 100 : 0) + "%";
+const split = id => SPLITS.find(s => s.id === id);
+const stepOf = id => state.exerciseSteps[id] || EXERCISES[id].step;
+const byTime = (a, b) => a.date.localeCompare(b.date) || a.completedAt - b.completedAt;
 
-/* [{date, kg}] of logged weights up to today, oldest first */
-function weights() {
-  return Object.keys(State.data.days).sort()
-    .filter(d => d <= State.today && State.data.days[d].weight !== undefined)
-    .map(date => ({ date, kg: State.data.days[date].weight }));
+/* Latest completed session with a working set of this exercise, strictly before the given point. */
+function previousSession(exId, before) {
+  const list = [...state.workouts].sort(byTime).reverse();
+  for (const w of list) {
+    if (before && !(w.date < before.date || (w.date === before.date && w.completedAt < before.completedAt))) continue;
+    const sets = w.exercises.filter(e => e.exId === exId).flatMap(workingSets);
+    if (sets.length) return { date: w.date, sets };
+  }
+  return null;
 }
 
-/* An unfinished today does not break the streak. */
-function streak() {
-  let date = State.day(State.today).closed ? State.today : Dates.add(State.today, -1), n = 0;
-  while (State.day(date).closed) { n++; date = Dates.add(date, -1); }
-  return n;
+function planFor(exId, working, before) {
+  const x = EXERCISES[exId], last = previousSession(exId, before);
+  const result = last && Progression.evaluate({ type: x.type, sets: last.sets, required: working, max: x.max, step: stepOf(exId) });
+  return { last, result };
 }
 
-function weekStats(monday) {
-  const days = Dates.week(monday).map(State.day);
-  const nums = key => days.map(d => d[key]).filter(v => typeof v === "number");
-  const weights = nums("weight"), steps = nums("steps");
+const activeBefore = () => ({ date: state.activeWorkout.date, completedAt: Infinity });
+const workingCount = entry => split(state.activeWorkout.split).items.find(i => i[0] === entry.exId)[2];
+const entryPlan = entry => planFor(entry.exId, workingCount(entry), activeBefore());
+const modeOf = (entry, result) => !result || result.kind === "bw" ? null : entry.mode || result.kind;
+
+/* Fills unchecked, untouched working sets with the chosen target weight. */
+function prefill(entry) {
+  if (EXERCISES[entry.exId].type === "bw") return;
+  const { result } = entryPlan(entry);
+  const target = !result ? null : modeOf(entry, result) === "increase" ? result.next : result.top;
+  for (const s of entry.sets) if (!s.warm && !s.done && !s.edited) s.w = target;
+}
+
+/* ----- text ----- */
+const unit = x => x.type === "dist" ? "m" : "powt.";
+const rangeText = x => x.type === "bw" ? "MAX" : (x.min === x.max ? `${x.min}` : `${x.min}–${x.max}`) + " " + unit(x);
+const sameSets = sets => sets.every(s => s.w === sets[0].w && s.r === sets[0].r);
+const setText = (s, x) => x.type === "bw" ? `${s.r}` : `${num(s.w)}×${s.r}${x.type === "dist" ? " m" : ""}`;
+const sum = sets => sets.reduce((a, s) => a + s.r, 0);
+
+function lastText(sets, x) {
+  if (x.type === "bw") return `${sets.map(s => s.r).join(", ")} (suma ${sum(sets)})`;
+  if (sameSets(sets)) return `${sets.length} × ${num(sets[0].w)} kg × ${sets[0].r} ${unit(x)}`;
+  return sets.map(s => setText(s, x)).join(", ");
+}
+
+function cue(exId, working) {
+  const x = EXERCISES[exId], { last, result } = planFor(exId, working);
+  if (!result) return "Pierwszy zapis — brak danych";
+  const s = last.sets;
+  if (x.type === "bw") return `ost. ${s.map(v => v.r).join(", ")} (suma ${result.total}) → cel ≥ ${result.total + 1}`;
+  const before = sameSets(s) ? `${s.length}×${num(s[0].w)}×${s[0].r}`
+    : s.every(v => v.w === s[0].w) ? `${num(s[0].w)}×${s.map(v => v.r).join(", ")}`
+    : s.map(v => setText(v, x)).join(", ");
+  return `ost. ${before}${x.type === "dist" ? " m" : ""} → ` +
+    (result.kind === "increase" ? `+${num(result.step)} kg (${num(result.next)} kg)` : `zostań na ${num(result.top)} kg`);
+}
+
+function reasonText(result, x) {
+  const list = result.values.join(", ");
   return {
-    gym: days.filter(d => d.gym).length,
-    pages: nums("pages").reduce((a, b) => a + b, 0),
-    weight: average(weights), weightDays: weights.length,
-    steps: average(steps), stepDays: steps.length,
-    deficit: days.filter(d => d.deficit === true).length,
-    closed: days.filter(d => d.closed).length,
-    drafts: days.filter(d => !d.closed && hasData(d)).length
-  };
-}
-
-function habitScore(date) {
-  const d = State.day(date);
-  return (d.steps >= State.data.settings.stepGoal) + !!d.gym + (d.pages > 0) +
-         HABITS.filter(h => d[h.key] === true).length;
+    all: `Wszystkie serie osiągnęły limit ${result.max} ${unit(x)}`,
+    short: `Niepełna liczba serii (${result.values.length} z ${result.required}).`,
+    below: `Min. jedna seria poniżej ${result.max} ${unit(x)} (${list})`,
+    mixed: `Różne ciężary — wyrównaj wszystkie serie do ${num(result.top)} kg.`
+  }[result.reason];
 }
 
 /* ==========================================================
    6. UI RENDER
    ========================================================== */
-const badge = d => { const [c, label] = statusOf(d); return `<span class="badge ${c}">${label}</span>`; };
-
 const $ = id => document.getElementById(id);
-
-/* Never rewrite the field the user is typing in. */
-function setInput(el, value) { if (document.activeElement !== el) el.value = value; }
+const btn = (act, label, attrs = "", cls = "") => `<button type="button" class="${cls}" data-act="${act}" ${attrs}>${label}</button>`;
+const confirmBox = (text, yes, attrs = "") =>
+  `<div class="inline"><p>${text}</p><div class="row2">${btn(yes, "Tak", attrs, "on")}${btn("cancel", "Nie")}</div></div>`;
+const summaryCard = (label, value, cls = "") => `<div class="card"><span>${label}</span><b class="${cls}">${value}</b></div>`;
 
 function renderAlert() {
-  $("storageAlert").hidden = !Storage.problem;
-  $("storageAlert").textContent = Storage.problem;
+  $("alert").hidden = !Storage.problem;
+  $("alert").textContent = Storage.problem;
 }
 
-function renderHeader() {
-  const { startDate, duration } = State.data.settings;
-  const n = Dates.diff(startDate, State.selected) + 1;
-  const startText = Dates.format(startDate, { day: "numeric", month: "long", year: "numeric" });
-  if (n < 1) {
-    const left = 1 - n;
-    $("dayTitle").textContent = "Przed startem";
-    $("daySub").textContent = `Do startu ${left} ${left === 1 ? "dzień" : "dni"} · ${startText}`;
-  } else if (n > duration) {
-    $("dayTitle").textContent = "Po wyzwaniu";
-    $("daySub").textContent = `${duration} dni zakończone ${Dates.short(Dates.add(startDate, duration - 1))}`;
-  } else {
-    $("dayTitle").textContent = `Dzień ${n} / ${duration}`;
-    $("daySub").textContent = "Winter Arc";
-  }
+/* ----- Moje rutyny ----- */
+function viewRoutines() {
+  const active = state.activeWorkout;
+  return "<h1>Moje rutyny</h1>" + (ui.message ? `<p class="note msg">${ui.message}</p>` : "") + SPLITS.map(s => {
+    const warm = s.items.reduce((a, i) => a + i[1], 0), work = s.items.reduce((a, i) => a + i[2], 0);
+    const done = state.workouts.filter(w => w.split === s.id).map(w => w.date).sort();
+    const running = active && active.split === s.id;
+    return `<div class="card">
+      <h2>${s.name}</h2>
+      <p class="sub">${s.items.length} ćwiczeń · ${warm} rozgrz. + ${work} rob.</p>
+      <p class="sub">${done.length ? "Ostatnio: " + Dates.long(done[done.length - 1]) : "Jeszcze nie wykonano"}</p>
+      ${btn(running ? "resume" : "start", running ? "Wróć do treningu" : "Rozpocznij", `data-id="${s.id}"`, "wide on")}
+      <ul class="cues">${s.items.map(([id, , working]) => `<li>${esc(EXERCISES[id].name)}<span>${cue(id, working)}</span></li>`).join("")}</ul>
+    </div>`;
+  }).join("");
 }
 
-function renderToday() {
-  const date = State.selected, day = State.day(date), s = State.data.settings;
-  const offset = Dates.diff(date, State.today);
-  renderHeader();
+/* ----- active workout ----- */
+function entryHtml(entry, ei) {
+  const x = EXERCISES[entry.exId];
+  const { last, result } = entryPlan(entry);
+  const warm = entry.sets.filter(s => s.warm).length, working = entry.sets.length - warm;
+  const tags = [x.perHand ? "na rękę" : "", x.singleHand ? "jedna ręka" : "", x.side].filter(Boolean);
+  const bw = x.type === "bw";
 
-  $("dateMain").textContent = Dates.format(date, { weekday: "long", day: "numeric", month: "long" });
-  $("dateRel").textContent = offset === 0 ? "Dzisiaj" : offset === 1 ? "Wczoraj" : `${offset} dni temu`;
-  $("nextDay").disabled = offset <= 0;
-  $("goToday").hidden = offset === 0;
-
-  const locked = !!day.closed;
-  $("dayStatus").innerHTML = locked
-    ? `<span class="badge closed">Zatwierdzony</span>${day.closedAt ? `<span>Zamknięty o ${day.closedAt}</span>` : ""}`
-    : '<span class="badge open">Otwarty</span>';
-  $("dayForm").classList.toggle("locked", locked);
-  document.querySelectorAll("#dayForm input, #dayForm button").forEach(el => el.disabled = locked);
-  $("closeDay").hidden = locked || State.confirmClose;
-  $("closeConfirm").hidden = locked || !State.confirmClose;
-  $("reopenDay").hidden = !locked;
-
-  const known = weights().filter(w => w.date <= date).pop();
-  if (!known) $("goalHint").textContent = `Cel: ${fmtKg(s.targetWeight)} kg`;
-  else {
-    const left = tenths(known.kg) - tenths(s.targetWeight);
-    $("goalHint").textContent = (left > 0 ? `Do celu: ${fmtKg(left / 10)} kg` : "Cel osiągnięty") +
-      (known.date === date ? "" : ` · wg wagi z ${Dates.short(known.date)}`);
+  let directive = "";
+  if (result && bw) {
+    directive = `<div class="directive"><b>Cel: ≥ ${result.total + 1} powt. łącznie</b><p>Ostatnio: ${result.values.join(", ")} (suma ${result.total})</p></div>`;
+  } else if (result) {
+    const up = result.kind === "increase", mode = modeOf(entry, result);
+    const choice = (v, label) => btn("mode", label, `data-e="${ei}" data-v="${v}" aria-pressed="${mode === v}"`, mode === v ? "on" : "");
+    directive = `<div class="directive ${up ? "up" : ""}">
+      <b>${up ? `Zwiększ o ${num(result.step)} kg → ${num(result.next)} kg` : `Zostań na ${num(result.top)} kg`}</b>
+      <p>${reasonText(result, x)}</p>
+      <div class="row2">${choice("increase", `Zwiększ (+${num(result.step)} kg)`)}${choice("stay", `Zostań na ${num(result.top)} kg`)}</div>
+    </div>`;
   }
+  const stepper = bw ? "" : `<div class="stepper"><span>Skok (kg)</span>${[2.5, 5].map(v =>
+    btn("step", num(v), `data-id="${entry.exId}" data-v="${v}" aria-pressed="${stepOf(entry.exId) === v}"`, stepOf(entry.exId) === v ? "sel" : "")).join("")}</div>`;
 
-  const previous = Object.keys(State.data.days)
-    .filter(k => k < date && State.data.days[k].weight !== undefined).sort().pop();
-  setInput($("weight"), day.weight !== undefined ? fmtKg(day.weight) : "");
-  $("weight").placeholder = locked ? "—" : previous ? fmtKg(State.data.days[previous].weight) : "0,0";
-  $("weightHint").textContent = previous ? `Ostatnio: ${fmtKg(State.data.days[previous].weight)} kg` : "";
+  let w = 0, k = 0;
+  const rows = entry.sets.map((s, si) => {
+    const at = `data-e="${ei}" data-s="${si}"`;
+    const label = s.warm ? "R" + (++w) : ++k;
+    const prev = !s.warm && last ? last.sets[k - 1] : null;
+    const input = (key, mode, name, placeholder = "") => `<input type="text" inputmode="${mode}" autocomplete="off" enterkeyhint="done" data-set="${key}" ${at} aria-label="${name}, seria ${label}" placeholder="${placeholder}" value="${s[key] === null ? "" : String(s[key]).replace(".", ",")}">`;
+    const hint = ui.hint && ui.hint.e === ei && ui.hint.s === si;
+    return `<div class="set ${bw ? "bw" : ""} ${s.done ? "done" : ""}">
+      <span class="num ${s.warm ? "warm" : ""}">${label}</span>
+      ${prev ? btn("copy", setText(prev, x), at + ' aria-label="Kopiuj poprzednią serię"', "prev") : '<span class="prev">—</span>'}
+      ${bw ? "" : input("w", "decimal", "Ciężar w kg")}
+      ${input("r", "numeric", x.type === "dist" ? "Metry" : "Powtórzenia", s.warm ? "" : bw ? "MAX" : x.min === x.max ? x.min : `${x.min}–${x.max}`)}
+      ${btn("check", "✓", at + ` aria-pressed="${s.done}" aria-label="Seria wykonana"`, s.done ? "on" : "")}
+    </div>${hint ? `<p class="note msg">${ui.hint.text}</p>` : ""}`;
+  }).join("");
 
-  setInput($("steps"), day.steps !== undefined ? day.steps : "");
-  $("steps").placeholder = locked ? "—" : "0";
-  $("pages").placeholder = locked ? "—" : "Strony w tym dniu";
-  $("stepsHint").textContent = `${fmtInt(day.steps || 0)} / ${fmtInt(s.stepGoal)}`;
-  $("stepsBar").style.width = pct(day.steps || 0, s.stepGoal);
-
-  const gym = $("gym");
-  gym.classList.toggle("on", !!day.gym);
-  gym.setAttribute("aria-pressed", String(!!day.gym));
-  gym.textContent = day.gym ? "Siłownia zaliczona"
-    : offset === 0 ? "Zaliczyłem siłownię dziś" : "Zaliczyłem siłownię tego dnia";
-
-  const week = weekStats(Dates.monday(date));
-  setInput($("pages"), day.pages !== undefined ? day.pages : "");
-  $("readHint").textContent = `Tydzień: ${week.pages} / ${s.readingGoal} str.`;
-  $("readBar").style.width = pct(week.pages, s.readingGoal);
-
-  document.querySelectorAll("#toggles button").forEach(b => {
-    const on = day[b.dataset.habit] === (b.dataset.value === "1");
-    b.classList.toggle("on", on);
-    b.setAttribute("aria-pressed", String(on));
-  });
+  return `<div class="card">
+    <h3>${esc(x.name)}</h3>
+    <p class="sub">${warm ? `${warm} rozgrz. + ` : ""}${working} rob. · ${rangeText(x)}</p>
+    ${tags.length ? `<div class="tags">${tags.map(t => `<span class="tag">${t}</span>`).join("")}</div>` : ""}
+    <p class="sub">${last ? `Ostatnio (${Dates.short(last.date)}): ${lastText(last.sets, x)}` : "Pierwszy zapis — brak danych"}</p>
+    ${directive}${stepper}
+    <div class="set header ${bw ? "bw" : ""}"><span>SERIA</span><span>POPRZ.</span>${bw ? "" : "<span>KG</span>"}<span>${x.type === "dist" ? "M" : "POWT."}</span><span>✓</span></div>
+    ${rows}
+  </div>`;
 }
 
-function dayRow(date, withMonth) {
-  const d = State.day(date), future = date > State.today;
-  const name = Dates.format(date, withMonth
-    ? { weekday: "short", day: "numeric", month: "short", year: "numeric" }
-    : { weekday: "short", day: "numeric", month: "short" });
-  const habits = HABITS.filter(h => d[h.key] === true).length;
-  return `<button type="button" class="dayrow" data-open="${date}"${future ? " disabled" : ""}>
-    <span class="top"><span>${name}</span>${badge(d)}</span>
-    <span class="meta">
-      <span>${d.weight !== undefined ? fmtKg(d.weight) : "—"} kg</span>
-      <span>${d.steps !== undefined ? fmtInt(d.steps) : "—"} kroków</span>
-      <span><i class="dot${d.gym ? " on" : ""}"></i>${d.gym ? "siłownia" : "bez siłowni"}</span>
-      <span>${d.pages !== undefined ? d.pages : "—"} str.</span>
-      <span>nawyki ${habits}/${HABITS.length}</span>
-    </span></button>`;
+function viewSession() {
+  const a = state.activeWorkout;
+  const prompts = {
+    unchecked: `<div class="inline"><p>Część serii nie jest odhaczona.</p><div class="stack">${btn("saveChecked", "Zapisz tylko odhaczone", "", "on")}${btn("saveFilled", "Oznacz wypełnione jako wykonane")}${btn("cancel", "Wróć do treningu")}</div></div>`,
+    empty: '<p class="note msg">Brak wykonanych serii roboczych — nie ma czego zapisać.</p>',
+    discard: confirmBox("Anulować trening? Wpisane serie przepadną.", "discardYes")
+  };
+  return `${btn("list", "‹ Moje rutyny", "", "link")}
+    <div class="sesshead"><h1>${split(a.split).name}</h1><b id="elapsed"></b></div>
+    <label class="field"><span>Data treningu</span><input type="date" id="workoutDate" value="${a.date}" max="${Dates.today()}"></label>
+    ${a.exercises.map(entryHtml).join("")}
+    ${btn("finish", "Zakończ trening", "", "wide on")}
+    ${ui.confirm === "finish" ? prompts.unchecked : ui.confirm === "empty" ? prompts.empty : ""}
+    ${ui.confirm === "discard" ? prompts.discard : btn("discard", "Anuluj trening", "", "wide quiet")}`;
 }
 
-function renderWeek() {
-  const current = Dates.monday(State.today), monday = State.week || current, s = State.data.settings;
-  const cur = weekStats(monday), prev = weekStats(Dates.add(monday, -7));
-  $("weekRange").textContent = `${Dates.short(monday)} – ${Dates.short(Dates.add(monday, 6))} ${Dates.parse(Dates.add(monday, 6)).getFullYear()}` +
-    (monday === current ? " · bieżący" : "");
-  $("nextWeek").disabled = monday >= current;
-  $("wClosed").textContent = `Dni zatwierdzone: ${cur.closed} / 7`;
-  $("wDrafts").textContent = cur.drafts ? `Statystyki obejmują wpisy robocze, w tym ${cur.drafts} niezatw.` : "";
-  $("weekDays").innerHTML = Dates.week(monday).map(d => dayRow(d, false)).join("");
-  const left = cur.weight === null ? null : tenths(cur.weight) - tenths(s.targetWeight);
-  $("wGoal").textContent = `Cel: ${fmtKg(s.targetWeight)} kg · ` +
-    (left === null ? "Pozostało: —" : left > 0 ? `Pozostało: ${fmtKg(left / 10)} kg` : "Cel osiągnięty");
+/* ----- Moje treningi ----- */
+const minutes = w => `${Math.max(0, Math.round((w.completedAt - w.startedAt) / 60000))} min`;
+const pctText = m => `${num(m.percent, 0)}%`;
 
-  $("wGym").innerHTML = `${cur.gym} <small>/ ${GYM_GOAL} treningi</small>`;
-  $("wGymBlocks").innerHTML = Array.from({ length: GYM_GOAL }, (_, i) => `<i class="${i < cur.gym ? "on" : ""}"></i>`).join("");
-
-  $("wRead").innerHTML = `${cur.pages} <small>/ ${s.readingGoal} str.</small>`;
-  $("wReadBar").style.width = pct(cur.pages, s.readingGoal);
-
-  $("wWeight").innerHTML = cur.weight === null ? "—" : `${fmtKg(cur.weight)} <small>kg</small>`;
-  $("wWeightCount").textContent = `Pomiary: ${cur.weightDays} / 7`;
-  if (cur.weight === null) $("wDelta").textContent = "Brak pomiarów w tym tygodniu.";
-  else if (prev.weight === null) $("wDelta").textContent = "Brak danych z poprzedniego tygodnia.";
-  else {
-    // difference of the rounded averages, so it matches what is on screen
-    const d = (Math.round(cur.weight * 10) - Math.round(prev.weight * 10)) / 10;
-    const sign = d > 0 ? "+" : d < 0 ? "−" : "±";
-    $("wDelta").textContent = `${sign}${fmtKg(Math.abs(d))} kg vs poprzedni tydzień`;
-  }
-
-  $("wSteps").innerHTML = cur.steps === null ? "—" : `${fmtInt(cur.steps)} <small>/ ${fmtInt(s.stepGoal)}</small>`;
-  $("wStepsCount").textContent = `Dni z wpisem: ${cur.stepDays} / 7`;
-  $("wStepsBar").style.width = pct(cur.steps || 0, s.stepGoal);
-
-  $("wDeficit").innerHTML = `${cur.deficit} <small>/ 7 dni</small>`;
-  $("wDeficitBar").style.width = pct(cur.deficit, 7);
+function backupHtml() {
+  return `<p class="label section">Kopia zapasowa</p>
+    <div class="stack">${btn("export", "Eksportuj dane (JSON)")}${btn("import", "Importuj dane (JSON)")}</div>
+    ${ui.pendingImport ? `<div class="inline"><p>${ui.pendingImport.info}</p><div class="row2">${btn("importYes", "Importuj", "", "on")}${btn("importNo", "Anuluj")}</div></div>` : ""}
+    <p class="note ${ui.backupMsg ? "msg" : ""}" role="status">${ui.backupMsg || (state.lastExport ? "Ostatni eksport: " + Dates.long(state.lastExport) : "Nie masz jeszcze kopii zapasowej.")}</p>`;
 }
 
-function renderGoal() {
-  const { targetWeight: target, startWeight } = State.data.settings;
-  const all = weights();
-  const start = startWeight ?? (all.length ? all[0].kg : null);
-  let current = null, fromWeek = false;
-  if (all.length) {
-    const monday = Dates.monday(all[all.length - 1].date);
-    current = tenths(weekStats(monday).weight) / 10;
-    fromWeek = monday === Dates.monday(State.today);
-  }
-  const kg = v => v === null ? "—" : `${fmtKg(v)} kg`;
-  let share = 0, change = null, left = null, reached = false;
-  if (current !== null) {
-    left = Math.max(0, tenths(current) - tenths(target)) / 10;
-    reached = left === 0;
-    change = (tenths(start) - tenths(current)) / 10;
-    if (reached) share = 1;
-    else if (start > target) share = Math.min(1, Math.max(0, (start - current) / (start - target)));
-  }
-  const enough = all.length >= 2 || (startWeight !== null && all.length >= 1);
-  $("goalPct").textContent = reached ? "Cel osiągnięty" : current !== null && enough ? `${Math.round(share * 100)}%` : "";
-  const fact = (label, value) => `<div><span>${label}</span><b>${value}</b></div>`;
-  $("goal").innerHTML =
-    `<div class="bar" style="margin-top:0" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(share * 100)}"><i style="width:${share * 100}%"></i></div>
-     <div class="facts">` +
-    fact("Start", kg(start)) +
-    fact(fromWeek ? "Śr. tygodnia" : "Ostatnia śr.", kg(current)) +
-    fact("Cel", kg(target)) +
-    fact(change !== null && change < 0 ? "Przybyło" : "Zrzucone", change === null ? "—" : kg(Math.abs(change))) +
-    fact("Pozostało", kg(left)) + "</div>" +
-    (!all.length ? '<p class="note">Dodaj pierwszy pomiar wagi w zakładce „Dziś”.</p>'
-      : !enough ? '<p class="note">Postęp pojawi się po drugim pomiarze lub po wpisaniu wagi startowej.</p>' : "");
+function viewHistory() {
+  const detail = ui.detail && state.workouts.find(w => w.id === ui.detail);
+  if (detail) return viewDetail(detail);
+  const rows = [...state.workouts].sort(byTime).reverse().map(w => {
+    const t = totals(w);
+    return btn("open", `<span class="top"><b>${split(w.split).name}</b><span class="muted">${Dates.format(w.date, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</span></span>
+      <span class="meta">${minutes(w)} · ${num(t.volume, 0)} kg</span>
+      <span class="meta">${t.muscles.slice(0, 3).map(m => `${m.name} ${pctText(m)}`).join(" · ")}</span>`, `data-id="${w.id}"`, "row");
+  }).join("");
+  return "<h1>Moje treningi</h1>" +
+    (rows ? `<div class="card list">${rows}</div>` : '<p class="empty">Nie masz jeszcze zapisanych treningów. Zacznij w zakładce „Moje rutyny”.</p>') +
+    backupHtml();
 }
 
-function renderChart() {
-  const target = State.data.settings.targetWeight, withGoal = State.chartMode === "goal";
-  document.querySelectorAll("[data-mode]").forEach(b => {
-    const on = b.dataset.mode === State.chartMode;
-    b.classList.toggle("on", on);
-    b.setAttribute("aria-pressed", String(on));
-  });
-  const mondays = [...new Set(weights().map(w => Dates.monday(w.date)))].slice(-26);
-  if (!mondays.length) {
-    $("chart").innerHTML = '<p class="empty">Brak pomiarów. Wpisz wagę w zakładce „Dziś”.</p>';
-    $("chartHint").textContent = "";
-    return;
-  }
-  const points = mondays.map(m => ({ monday: m, kg: weekStats(m).weight }));
-  const first = points[0], last = points[points.length - 1];
-  const domain = points.map(p => p.kg).concat(withGoal ? [target] : []);
-  const min = Math.min(...domain), max = Math.max(...domain);
-  const pad = Math.max(0.3, (max - min) * 0.08);
+function viewDetail(workout) {
+  const t = totals(workout);
+  const exercises = workout.exercises.map(e => {
+    const x = EXERCISES[e.exId];
+    let w = 0, k = 0;
+    const lines = e.sets.map(s => `<li class="${s.warm ? "warm" : ""}">${s.warm ? "R" + (++w) : ++k + "."} · ${s.w !== null && x.type !== "bw" ? num(s.w) + " kg × " : ""}${s.r ?? "—"} ${unit(x)}</li>`).join("");
+    const mode = x.type === "bw" ? "" : e.mode === "increase" ? "Tryb: zwiększenie ciężaru" : e.mode === "stay" ? "Tryb: ten sam ciężar" : "Tryb: pierwszy zapis";
+    return `<div class="card"><h3>${esc(x.name)}</h3>${mode ? `<p class="sub">${mode}</p>` : ""}<ul class="sets">${lines}</ul></div>`;
+  }).join("");
+  const muscleRows = t.muscles.map(m => `<div class="muscle">
+    <div class="head"><span>${m.name}</span><span>${pctText(m)} <small>${kg1(m.points)} pkt</small></span></div>
+    <div class="bar"><i style="width:${m.percent}%"></i></div></div>`).join("");
+
+  return `${btn("closeDetail", "← Wróć do listy", "", "link")}
+    <h1>${split(workout.split).name}</h1>
+    <p class="sub">${Dates.format(workout.date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</p>
+    <p class="sub">${Dates.time(workout.startedAt)}–${Dates.time(workout.completedAt)}</p>
+    <div class="cards3">${summaryCard("Czas trwania", minutes(workout))}${summaryCard("Objętość robocza", num(t.volume, 0) + " kg", "small")}${summaryCard("Serie robocze", t.sets)}</div>
+    ${t.meters ? `<div class="card head"><span class="label">Dystans w spacerach</span><b>${num(t.meters)} m</b></div>` : ""}
+    ${t.reps ? `<div class="card head"><span class="label">Powtórzenia z masą ciała</span><b>${t.reps}</b></div>` : ""}
+    <div class="card"><h3>Partie ciała (%)</h3>${muscleRows}
+      <details id="how" ${ui.howOpen ? "open" : ""}><summary>Jak liczone są %</summary>
+      <p class="note">Liczą się tylko wykonane serie robocze. Każda daje partii głównej 1,0 pkt, a pomocniczej 0,5 pkt. Procent to punkty partii podzielone przez sumę punktów całego treningu.</p></details></div>
+    <p class="label section">Wyniki ćwiczeń</p>${exercises}
+    <p class="note">Objętość: ciężar × powtórzenia w seriach roboczych. Hantle „na rękę” liczone × 2, ćwiczenia „na nogę” i „na stronę” mają dodatkowo powtórzenia × 2. Spacery liczone osobno w metrach (Suitcase Carry × 2 strony). Rozgrzewka i masa ciała nie wchodzą do kilogramów.</p>
+    ${ui.confirm === "delete" ? confirmBox("Usunąć ten trening?", "deleteYes", `data-id="${workout.id}"`) : btn("delete", "Usuń trening", "", "wide quiet")}`;
+}
+
+/* ----- Waga ----- */
+const weightList = () => Object.keys(state.bodyWeights).sort().map(date => ({ date, kg: state.bodyWeights[date] }));
+
+function chartHtml(list) {
+  const goal = state.targetWeight, withGoal = ui.chart === "goal";
+  const values = list.map(p => p.kg).concat(withGoal || !list.length ? [goal] : []);
+  const min = Math.min(...values), max = Math.max(...values);
+  const pad = Math.max(0.3, (max - min) * 0.1);
   const lo = Math.floor(min - pad), hi = Math.ceil(max + pad);
-
-  const W = 330, H = 180, L = 30, R = 8, T = 14, B = 22;
-  const span = Dates.diff(first.monday, last.monday);
-  const x = p => span ? L + Dates.diff(first.monday, p.monday) / span * (W - L - R) : L + (W - L - R) / 2;
+  const W = 330, H = 190, L = 32, R = 10, T = 14, B = 22;
+  const stamp = p => Dates.parse(p.date).getTime();
+  const first = list[0], last = list[list.length - 1];
+  const span = list.length > 1 ? stamp(last) - stamp(first) : 0;
+  const x = p => span ? L + (stamp(p) - stamp(first)) / span * (W - L - R) : (L + W - R) / 2;
   const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
 
-  const grid = [hi, (hi + lo) / 2, lo].map(v =>
-    `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#262629"/>` +
-    `<text x="0" y="${y(v) + 4}">${String(v).replace(".", ",")}</text>`).join("");
-  const goal = target >= lo && target <= hi
-    ? `<line x1="${L}" x2="${W - R}" y1="${y(target)}" y2="${y(target)}" stroke="#8A8A8F" stroke-dasharray="4 4"/>` +
-      `<text x="${L + 2}" y="${y(target) - 5}">Cel ${fmtKg(target)} kg</text>`
-    : "";
-  const line = points.length > 1
-    ? `<polyline fill="none" stroke="#6B9080" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="${points.map(p => x(p).toFixed(1) + "," + y(p.kg).toFixed(1)).join(" ")}"/>`
-    : "";
-  const dots = points.map(p => `<circle cx="${x(p).toFixed(1)}" cy="${y(p.kg).toFixed(1)}" r="3" fill="#6B9080"/>`).join("");
-  const labels = points.length > 1
-    ? `<text x="${L}" y="${H - 4}">${Dates.short(first.monday)}</text><text x="${W - R}" y="${H - 4}" text-anchor="end">${Dates.short(last.monday)}</text>`
-    : `<text x="${x(first)}" y="${H - 4}" text-anchor="middle">${Dates.short(first.monday)}</text>`;
+  const grid = [hi, (hi + lo) / 2, lo].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#262629"/><text x="0" y="${y(v) + 4}">${num(v, 1)}</text>`).join("");
+  const goalLine = goal >= lo && goal <= hi
+    ? `<line id="goalLine" x1="${L}" x2="${W - R}" y1="${y(goal)}" y2="${y(goal)}" stroke="#8A8A8F" stroke-dasharray="4 4"/><text x="${L + 2}" y="${y(goal) - 5}">Cel ${kg1(goal)} kg</text>` : "";
+  const line = list.length > 1 ? `<polyline fill="none" stroke="#6B9080" stroke-width="2" stroke-linejoin="round" points="${list.map(p => x(p).toFixed(1) + "," + y(p.kg).toFixed(1)).join(" ")}"/>` : "";
+  const selected = list.find(p => p.date === ui.point) || last;
+  const dots = list.map(p => `<circle cx="${x(p).toFixed(1)}" cy="${y(p.kg).toFixed(1)}" r="${p === selected ? 5 : list.length > 40 ? 2 : 3}" fill="#6B9080"/>`).join("");
+  const labels = !list.length ? ""
+    : list.length === 1 ? `<text x="${x(first)}" y="${H - 4}" text-anchor="middle">${Dates.short(first.date)}</text>`
+    : `<text x="${L}" y="${H - 4}">${Dates.short(first.date)}</text><text x="${W - R}" y="${H - 4}" text-anchor="end">${Dates.short(last.date)}</text>`;
 
-  $("chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Wykres średniej wagi tygodniowej w kilogramach, cel ${fmtKg(target)} kg">${grid}${goal}${line}${dots}${labels}</svg>`;
-  $("chartHint").textContent = `Ostatnio: ${fmtKg(last.kg)} kg`;
+  return `<svg id="weightChart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Wykres wagi, cel ${kg1(goal)} kg">${grid}${goalLine}${line}${dots}${labels}</svg>
+    <p class="readout">${selected ? `${Dates.long(selected.date)} · ${kg1(selected.kg)} kg` : '<span class="muted">Brak pomiarów. Dodaj pierwszy powyżej.</span>'}</p>`;
 }
 
-function renderHeatmap() {
-  const WEEKS = 14;
-  const startMonday = Dates.monday(State.data.settings.startDate);
-  let from = Dates.add(Dates.monday(State.today), -7 * (WEEKS - 1));
-  // once the challenge is running, begin the grid at its first week
-  if (State.today >= State.data.settings.startDate && startMonday > from) from = startMonday;
+function viewWeight() {
+  const list = weightList(), goal = state.targetWeight;
+  const latest = list.length ? list[list.length - 1].kg : null;
+  const change = list.length ? Math.round((latest - list[0].kg) * 10) / 10 : null;
+  const left = list.length ? Math.round((latest - goal) * 10) / 10 : null;
+  // "good" means moving toward the goal from above
+  const changeClass = change < 0 && list[0].kg > goal ? "good" : "muted";
+  const history = [...list].reverse().map((p, i) => {
+    const older = list[list.length - 2 - i];
+    const delta = older ? Math.round((p.kg - older.kg) * 10) / 10 : null;
+    const at = `data-id="${p.date}"`;
+    return `<div class="entry">${btn("editWeight", `<span>${Dates.long(p.date)}</span><span><b>${kg1(p.kg)} kg</b> <span class="muted">${delta === null ? "—" : signed(delta) + " kg"}</span></span>`, at)}
+      ${btn("delWeight", "Usuń", at, "quiet")}</div>
+      ${ui.confirm === "w" + p.date ? confirmBox("Usunąć ten pomiar?", "delWeightYes", at) : ""}`;
+  }).join("");
 
-  let html = "";
-  for (let i = 0; i < WEEKS * 7; i++) {
-    const date = Dates.add(from, i);
-    if (date > State.today) { html += '<button type="button" class="future" disabled aria-hidden="true"></button>'; continue; }
-    const day = State.day(date), score = habitScore(date);
-    const cls = [
-      day.closed ? (score <= 2 ? "l1" : score <= 4 ? "l2" : "l3") : hasData(day) ? "open" : "",
-      date === State.today ? "today" : "",
-      date === State.heatDate ? "sel" : ""
-    ].join(" ");
-    html += `<button type="button" class="${cls}" data-date="${date}" aria-label="${Dates.short(date)}: ${statusOf(day)[1]}"></button>`;
-  }
-  $("heat").innerHTML = html;
-  $("heatFrom").textContent = Dates.short(from);
-  $("heatTo").textContent = Dates.short(Dates.add(from, WEEKS * 7 - 1));
-  const n = streak();
-  $("streak").textContent = `Seria: ${n} ${n === 1 ? "dzień" : "dni"}`;
-  renderHeatDetail();
-}
-
-function renderHeatDetail() {
-  const date = State.heatDate;
-  $("heatDetail").hidden = !date;
-  if (!date) return;
-  const d = State.day(date);
-  const fact = (label, value) => `<div><span>${label}</span><b>${value}</b></div>`;
-  const yesNo = v => v === undefined ? "—" : v ? "Tak" : "Nie";
-  $("heatDetail").innerHTML =
-    `<div class="top"><span>${Dates.format(date, { weekday: "short", day: "numeric", month: "long" })}</span>${badge(d)}</div>
-     <div class="facts">` +
-    fact("Waga", d.weight !== undefined ? fmtKg(d.weight) + " kg" : "—") +
-    fact("Kroki", d.steps !== undefined ? fmtInt(d.steps) : "—") +
-    fact("Siłownia", d.gym ? "Tak" : "—") +
-    fact("Strony", d.pages ?? "—") +
-    fact("Deficyt", yesNo(d.deficit)) +
-    fact("Sen 7h+", yesNo(d.sleep)) +
-    fact("Nawodnienie", yesNo(d.hydration)) +
-    `</div><button type="button" class="wide" data-open="${date}">Otwórz dzień</button>`;
-}
-
-function renderHistory() {
-  const dates = Object.keys(State.data.days).filter(d => d <= State.today).sort().reverse();
-  $("history").innerHTML = dates.length
-    ? dates.slice(0, State.historyLimit).map(d => dayRow(d, true)).join("")
-    : '<p class="empty">Brak zapisanych dni.</p>';
-  $("more").hidden = dates.length <= State.historyLimit;
-}
-
-function renderProgress() {
-  const s = State.data.settings, last = State.data.meta.lastExport;
-  renderGoal();
-  renderChart();
-  renderHeatmap();
-  renderHistory();
-  setInput($("sTarget"), fmtKg(s.targetWeight));
-  setInput($("sStartWeight"), s.startWeight === null ? "" : fmtKg(s.startWeight));
-  const first = weights()[0];
-  $("sStartWeight").placeholder = first ? `Pierwszy pomiar: ${fmtKg(first.kg)}` : "Pierwszy pomiar";
-  setInput($("sStart"), s.startDate);
-  setInput($("sDuration"), s.duration);
-  setInput($("sReading"), s.readingGoal);
-  setInput($("sSteps"), s.stepGoal);
-  $("backupStatus").textContent = last
-    ? `Ostatni eksport: ${Dates.format(last, { day: "numeric", month: "long", year: "numeric" })}`
-    : "Nie masz jeszcze kopii zapasowej.";
+  return `<h1>Waga</h1>
+    <form class="card" id="weightForm" novalidate>
+      <label class="field" style="margin-top:0"><span>Data</span><input type="date" id="wDate" value="${ui.formDate || Dates.today()}" max="${Dates.today()}"></label>
+      <label class="field"><span>Waga (kg)</span><input type="text" inputmode="decimal" id="wKg" autocomplete="off" enterkeyhint="done" placeholder="${latest === null ? "0,0" : kg1(latest)}" value="${esc(ui.formKg)}"></label>
+      <button type="submit" class="wide on">Zapisz</button>
+      ${ui.weightMsg ? `<p class="note msg" role="status">${ui.weightMsg}</p>` : ""}
+    </form>
+    <div class="cards3">
+      ${summaryCard("Aktualna", latest === null ? "—" : kg1(latest) + " kg")}
+      ${summaryCard(`Do celu (${kg1(goal)} kg)`, left === null ? "—" : left <= 0 ? "Cel osiągnięty" : kg1(left) + " kg", left !== null && left <= 0 ? "small good" : "")}
+      ${summaryCard("Zmiana od startu", change === null ? "—" : signed(change) + " kg", change === null ? "" : changeClass)}
+    </div>
+    <div class="card">
+      <div class="seg">${[["goal", "Z celem"], ["trend", "Trend"]].map(([v, l]) => btn("chart", l, `data-v="${v}" aria-pressed="${ui.chart === v}"`, ui.chart === v ? "on" : "")).join("")}</div>
+      ${chartHtml(list)}
+    </div>
+    <p class="label section">Historia pomiarów</p>
+    ${history ? `<div class="card list">${history}</div>` : '<p class="empty">Brak wpisów.</p>'}
+    <label class="field section"><span>Cel wagowy (kg)</span><input type="text" inputmode="decimal" id="goal" autocomplete="off" enterkeyhint="done" value="${kg1(goal)}"></label>`;
 }
 
 function render() {
   renderAlert();
-  ({ today: renderToday, week: renderWeek, progress: renderProgress })[State.tab]();
+  const view = ui.tab === "history" ? viewHistory
+    : ui.tab === "weight" ? viewWeight
+    : ui.session && state.activeWorkout ? viewSession : viewRoutines;
+  $("view").innerHTML = view();
+  document.querySelectorAll("nav button").forEach(b => {
+    if (b.dataset.v === ui.tab) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  });
+  if (ui.tab === "weight") {
+    // tap anywhere on the chart selects the nearest point
+    const svg = $("weightChart");
+    svg.addEventListener("click", e => {
+      const circles = [...svg.querySelectorAll("circle")];
+      if (!circles.length) return;
+      const list = weightList();
+      const distance = c => Math.abs(c.getBoundingClientRect().x + c.getBoundingClientRect().width / 2 - e.clientX);
+      const best = circles.reduce((a, c, i) => distance(c) < distance(circles[a]) ? i : a, 0);
+      ui.point = list[best].date;
+      render();
+    });
+  }
+  renderTimer();
+}
+
+/* Elapsed time comes from Date.now(), so a suspended Safari tab cannot freeze it. */
+function renderTimer() {
+  const a = state.activeWorkout;
+  const onSession = ui.tab === "routines" && ui.session;
+  $("activeBar").hidden = !a || onSession;
+  document.body.classList.toggle("hasbar", !!a && !onSession);
+  if (!a) return;
+  const time = mmss(Math.max(0, (Date.now() - a.startedAt) / 1000));
+  $("barText").textContent = `W toku: ${split(a.split).name} · ${time}`;
+  if ($("elapsed")) $("elapsed").textContent = time;
 }
 
 /* ==========================================================
    7. EVENTS
    ========================================================== */
+function go(tab) {
+  ui.tab = tab; ui.confirm = null; ui.detail = null; ui.weightMsg = ""; ui.backupMsg = ""; ui.pendingImport = null;
+  if (tab === "routines") ui.session = !!state.activeWorkout;
+  window.scrollTo(0, 0);
+}
+
+function startWorkout(id) {
+  if (state.activeWorkout) { ui.message = "Najpierw zakończ lub anuluj trwający trening."; window.scrollTo(0, 0); return; }
+  const blank = warm => ({ w: null, r: null, warm, done: false, edited: false });
+  state.activeWorkout = {
+    id: "w-" + Date.now().toString(36), split: id, date: Dates.today(), startedAt: Date.now(), completedAt: null,
+    exercises: split(id).items.map(([exId, warm, working]) => ({
+      exId, mode: null, sets: [...Array.from({ length: warm }, () => blank(true)), ...Array.from({ length: working }, () => blank(false))]
+    }))
+  };
+  state.activeWorkout.exercises.forEach(prefill);
+  ui.session = true;
+  window.scrollTo(0, 0);
+}
+
+function finish(markFilled) {
+  const a = state.activeWorkout;
+  const exercises = a.exercises.map(e => {
+    const bw = EXERCISES[e.exId].type === "bw";
+    const filled = s => s.r !== null && (bw || s.w !== null);
+    const sets = e.sets.filter(s => filled(s) && (s.done || markFilled)).map(s => ({ ...s, done: true }));
+    const { result } = entryPlan(e);
+    return { exId: e.exId, mode: modeOf(e, result), sets };
+  }).filter(e => e.sets.length);
+  if (!exercises.some(e => workingSets(e).length)) { ui.confirm = "empty"; return; }
+  const workout = { ...a, exercises, completedAt: Date.now() };
+  state.workouts.push(workout);
+  state.activeWorkout = null;
+  go("history");
+  ui.session = false;
+  ui.detail = workout.id;
+}
+
 async function exportData() {
-  const previous = State.data.meta.lastExport;
-  State.data.meta.lastExport = State.today;
-  const name = `winter-arc-${State.today}.json`;
-  const blob = new Blob([JSON.stringify(State.data, null, 2)], { type: "application/json" });
+  const previous = state.lastExport;
+  state.lastExport = Dates.today();
+  const name = `moje-treningi-${state.lastExport}.json`;
+  const json = JSON.stringify(state, null, 2);
   try {
-    const file = new File([blob], name, { type: "application/json" });
-    const touch = navigator.maxTouchPoints > 0;
-    if (touch && navigator.canShare && navigator.canShare({ files: [file] })) {
-      await navigator.share({ files: [file] });   // iOS share sheet → "Zachowaj w Plikach"
+    const file = new File([json], name, { type: "application/json" });
+    if (navigator.maxTouchPoints > 0 && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ files: [file] });          // iOS share sheet → "Zachowaj w Plikach"
     } else {
       const a = document.createElement("a");
-      a.href = URL.createObjectURL(blob);
+      a.href = URL.createObjectURL(file);
       a.download = name;
       document.body.appendChild(a);
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     }
-    Storage.save(State.data);
-    render();
+    Storage.save();
+    ui.backupMsg = "Wyeksportowano dane.";
   } catch (e) {
-    State.data.meta.lastExport = previous;
-    if (e.name !== "AbortError") $("backupStatus").textContent = "Eksport się nie udał. Spróbuj ponownie.";
+    state.lastExport = previous;
+    ui.backupMsg = e.name === "AbortError" ? "" : "Eksport się nie udał. Spróbuj ponownie.";
   }
+  render();
 }
 
 async function readImport(file) {
-  State.pendingImport = null;
-  $("importConfirm").hidden = true;
+  ui.pendingImport = null; ui.backupMsg = "";
   try {
-    const data = Storage.normalize(JSON.parse(await file.text()));
-    State.pendingImport = data;
-    const count = Object.keys(data.days).length;
-    $("importInfo").textContent =
-      `Plik zawiera dni z wpisami: ${count}. Obecnie w aplikacji: ${Object.keys(State.data.days).length}. Import zastąpi wszystkie dane i ustawienia.`;
-    $("importConfirm").hidden = false;
+    const raw = JSON.parse(await file.text());
+    const old = Storage.fromLegacy(raw);
+    if (old) {
+      ui.pendingImport = { legacy: old, info: `Kopia ze starszej aplikacji: pomiary wagi ${Object.keys(old.bodyWeights).length}. Zostaną dodane do obecnych; treningi bez zmian.` };
+    } else {
+      const data = Storage.normalize(raw);
+      ui.pendingImport = { data, info: `Plik: treningi ${data.workouts.length}, pomiary wagi ${Object.keys(data.bodyWeights).length}. Import zastąpi wszystkie obecne dane (treningi ${state.workouts.length}, pomiary ${weightList().length}).` };
+    }
   } catch (e) {
-    $("backupStatus").textContent = e.message === "newer"
-      ? "Ten plik pochodzi z nowszej wersji aplikacji."
-      : "To nie jest poprawna kopia Winter Arc. Nic nie zmieniono.";
+    ui.backupMsg = e.message === "newer" ? "Ten plik pochodzi z nowszej wersji aplikacji." : "To nie jest poprawna kopia danych. Nic nie zmieniono.";
   }
-}
-
-function finishImport(accept) {
-  const data = State.pendingImport;
-  State.pendingImport = null;
-  $("importConfirm").hidden = true;
-  if (!accept || !data) return;
-  const ok = Storage.replace(data);
-  if (ok) State.data = data;
-  render();
-  $("backupStatus").textContent = ok ? "Dane zaimportowane." : "Import się nie udał. Dane bez zmian.";
-}
-
-function selectDate(date) {
-  if (document.activeElement) document.activeElement.blur();  // commit the old day first
-  State.selected = date > State.today ? State.today : date;
-  State.confirmClose = false;
   render();
 }
 
-function bindNumber(id, key, decimals) {
-  const el = $(id);
-  let before = null;
-  el.addEventListener("focus", () => { before = State.day(State.selected)[key] ?? null; });
-  el.addEventListener("input", () => {
-    const value = clean(el.value, LIMITS[key], decimals);
-    // half-typed or out-of-range text falls back to the value from before editing
-    State.setField(State.selected, key, value !== null || el.value.trim() === "" ? value : before);
-    renderToday();
-  });
-  el.addEventListener("blur", renderToday);  // show the last valid value
+function applyImport() {
+  const { data, legacy } = ui.pendingImport;
+  try {   // keep what was there before
+    const current = localStorage.getItem(STORAGE_KEY);
+    if (current !== null) localStorage.setItem(STORAGE_KEY + ".backup", current);
+  } catch (e) { /* best-effort */ }
+  if (data) { state = data; Storage.locked = false; Storage.problem = ""; }
+  else {
+    Object.assign(state.bodyWeights, legacy.bodyWeights);
+    state.targetWeight = legacy.targetWeight ?? state.targetWeight;
+  }
+  ui.pendingImport = null;
+  ui.backupMsg = Storage.save() ? "Dane zaimportowane." : "Nie udało się zapisać zaimportowanych danych.";
 }
 
-function bindSetting(id, key) {
-  $(id).addEventListener("change", e => {
-    const text = e.target.value.trim();
-    let value;
-    if (key === "startDate") value = Dates.isValid(text) ? text : null;
-    else value = clean(text, key.endsWith("Weight") ? LIMITS.weight : LIMITS[key], key.endsWith("Weight") ? 1 : 0);
-    // start weight is the only setting that may be cleared
-    if (value !== null || (key === "startWeight" && text === "")) State.setSetting(key, value);
-    const saved = State.data.settings[key];
-    e.target.value = saved === null ? "" : key.endsWith("Weight") ? fmtKg(saved) : saved;
-    render();
-  });
-}
-
-function showTab(tab) {
-  if (document.activeElement) document.activeElement.blur();
-  State.tab = tab;
-  State.confirmClose = false;
-  document.querySelectorAll("nav button").forEach(o => o.setAttribute("aria-selected", String(o.dataset.tab === tab)));
-  for (const t of ["today", "week", "progress"]) $("tab-" + t).hidden = t !== tab;
-  render();
-  window.scrollTo(0, 0);
-}
-
-function openDay(date) {
-  selectDate(date);
-  showTab("today");
-}
-
-/* Moves to the new day if the app stayed open past midnight. */
-function refreshToday() {
-  const now = Dates.today();
-  if (now === State.today) return;
-  const followed = State.selected === State.today;
-  if (document.activeElement) document.activeElement.blur();
-  State.today = now;
-  if (followed || State.selected > now) State.selected = now;
-  render();
-}
+const ACTIONS = {
+  tab: d => go(d.v),
+  resume: () => { go("routines"); },
+  list: () => { ui.session = false; window.scrollTo(0, 0); },
+  start: d => startWorkout(d.id),
+  cancel: () => { ui.confirm = null; },
+  mode: d => { const e = state.activeWorkout.exercises[+d.e]; e.mode = d.v; prefill(e); },
+  step: d => { state.exerciseSteps[d.id] = +d.v; state.activeWorkout.exercises.filter(e => e.exId === d.id).forEach(prefill); },
+  copy: d => {
+    const e = state.activeWorkout.exercises[+d.e], s = e.sets[+d.s];
+    if (s.done) return;
+    const index = e.sets.slice(0, +d.s).filter(v => !v.warm).length;
+    const prev = entryPlan(e).last.sets[index];
+    Object.assign(s, { w: prev.w, r: prev.r, edited: true });
+  },
+  check: d => {
+    const e = state.activeWorkout.exercises[+d.e], s = e.sets[+d.s], x = EXERCISES[e.exId];
+    ui.confirm = null;
+    if (s.done) { s.done = false; return; }
+    // fixed targets (10, 12, 30 m) are filled in by the check itself
+    if (s.r === null && !s.warm && x.type !== "bw" && x.min === x.max) s.r = x.min;
+    const missing = x.type !== "bw" && s.w === null ? "w" : s.r === null ? "r" : null;
+    if (missing) ui.hint = { e: +d.e, s: +d.s, key: missing, text: missing === "w" ? "Wpisz ciężar." : x.type === "dist" ? "Wpisz metry." : "Wpisz powtórzenia." };
+    else s.done = true;
+  },
+  finish: () => {
+    const open = state.activeWorkout.exercises.some(e => e.sets.some(s => !s.done && (!s.warm || s.r !== null || s.w !== null)));
+    if (open) ui.confirm = "finish"; else finish(false);
+  },
+  saveChecked: () => finish(false),
+  saveFilled: () => finish(true),
+  discard: () => { ui.confirm = "discard"; },
+  discardYes: () => { state.activeWorkout = null; ui.session = false; ui.confirm = null; window.scrollTo(0, 0); },
+  open: d => { ui.detail = d.id; ui.confirm = null; ui.howOpen = false; window.scrollTo(0, 0); },
+  closeDetail: () => { ui.detail = null; ui.confirm = null; window.scrollTo(0, 0); },
+  delete: () => { ui.confirm = "delete"; },
+  deleteYes: d => { state.workouts = state.workouts.filter(w => w.id !== d.id); ui.detail = null; ui.confirm = null; },
+  chart: d => { ui.chart = d.v; },
+  editWeight: d => {
+    ui.formDate = d.id; ui.formKg = kg1(state.bodyWeights[d.id]); ui.point = d.id; ui.weightMsg = "Edytujesz wpis — popraw wagę i zapisz.";
+    window.scrollTo(0, 0);
+  },
+  delWeight: d => { ui.confirm = "w" + d.id; },
+  delWeightYes: d => { delete state.bodyWeights[d.id]; ui.confirm = null; ui.point = null; ui.weightMsg = ""; },
+  export: () => { exportData(); },
+  import: () => { $("importFile").click(); },
+  importYes: () => applyImport(),
+  importNo: () => { ui.pendingImport = null; }
+};
 
 function init() {
-  State.data = Storage.load();
-  State.today = State.selected = Dates.today();
+  state = Storage.load();
+  ui.session = !!state.activeWorkout;
 
-  $("toggles").innerHTML = HABITS.map(h => `
-    <div class="toggle" role="group" aria-label="${h.label}">
-      <span>${h.label}</span>
-      <div class="seg">
-        <button type="button" data-habit="${h.key}" data-value="1">Tak</button>
-        <button type="button" class="no" data-habit="${h.key}" data-value="0">Nie</button>
-      </div>
-    </div>`).join("");
-
-  $("toggles").addEventListener("click", e => {
-    const b = e.target.closest("button");
-    if (!b) return;
-    const value = b.dataset.value === "1";
-    const current = State.day(State.selected)[b.dataset.habit];
-    State.setField(State.selected, b.dataset.habit, current === value ? null : value);  // tap again to clear
-    renderToday();
-  });
-
-  bindNumber("weight", "weight", 1);
-  bindNumber("steps", "steps", 0);
-  bindNumber("pages", "pages", 0);
-
-  document.querySelectorAll("[data-add]").forEach(b => b.addEventListener("click", () => {
-    $("pages").blur();
-    const total = Math.min(LIMITS.pages[1], (State.day(State.selected).pages || 0) + Number(b.dataset.add));
-    State.setField(State.selected, "pages", total);
-    renderToday();
-  }));
-
-  $("gym").addEventListener("click", () => {
-    State.setField(State.selected, "gym", State.day(State.selected).gym ? null : true);
-    renderToday();
-  });
-
-  $("prevDay").addEventListener("click", () => selectDate(Dates.add(State.selected, -1)));
-  $("nextDay").addEventListener("click", () => selectDate(Dates.add(State.selected, 1)));
-  $("goToday").addEventListener("click", () => selectDate(State.today));
-
-  document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
-
-  $("closeDay").addEventListener("click", () => {
-    if (document.activeElement) document.activeElement.blur();
-    if (hasData(State.day(State.selected))) State.setClosed(State.selected, true);
-    else State.confirmClose = true;
-    renderToday();
-  });
-  $("closeYes").addEventListener("click", () => { State.setClosed(State.selected, true); renderToday(); });
-  $("closeNo").addEventListener("click", () => { State.confirmClose = false; renderToday(); });
-  $("reopenDay").addEventListener("click", () => { State.setClosed(State.selected, false); renderToday(); });
-
-  const moveWeek = step => {
-    const current = Dates.monday(State.today);
-    const next = Dates.add(State.week || current, 7 * step);
-    State.week = next >= current ? null : next;
-    renderWeek();
-  };
-  $("prevWeek").addEventListener("click", () => moveWeek(-1));
-  $("nextWeek").addEventListener("click", () => moveWeek(1));
-
-  document.querySelector("main").addEventListener("click", e => {
-    const open = e.target.closest("[data-open]");
-    if (open) { openDay(open.dataset.open); return; }
-    const cell = e.target.closest("[data-date]");
-    if (cell) {
-      State.heatDate = State.heatDate === cell.dataset.date ? null : cell.dataset.date;
-      renderHeatmap();
+  document.addEventListener("click", event => {
+    const el = event.target.closest("[data-act]");
+    if (!el) return;
+    if (document.activeElement && document.activeElement !== el) document.activeElement.blur();
+    ui.message = ""; ui.hint = null;
+    ACTIONS[el.dataset.act](el.dataset);
+    Storage.save();
+    render();
+    if (ui.hint) {
+      const input = document.querySelector(`[data-set="${ui.hint.key}"][data-e="${ui.hint.e}"][data-s="${ui.hint.s}"]`);
+      if (input) input.focus();
     }
   });
-  $("more").addEventListener("click", () => { State.historyLimit += 14; renderHistory(); });
-  document.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => {
-    State.chartMode = b.dataset.mode;
-    renderChart();
-  }));
 
-  bindSetting("sTarget", "targetWeight");
-  bindSetting("sStartWeight", "startWeight");
-  bindSetting("sStart", "startDate");
-  bindSetting("sDuration", "duration");
-  bindSetting("sReading", "readingGoal");
-  bindSetting("sSteps", "stepGoal");
-
-  $("exportBtn").addEventListener("click", exportData);
-  $("importBtn").addEventListener("click", () => $("importFile").click());
-  $("importFile").addEventListener("change", e => {
-    const file = e.target.files[0];
-    e.target.value = "";
-    if (file) readImport(file);
+  // every keystroke is saved; the field being typed in is never re-rendered
+  document.addEventListener("input", event => {
+    const el = event.target;
+    if (el.id === "wKg") { ui.formKg = el.value; return; }
+    if (!el.dataset.set || !state.activeWorkout) return;
+    const entry = state.activeWorkout.exercises[+el.dataset.e], s = entry.sets[+el.dataset.s], key = el.dataset.set;
+    s[key] = key === "w" ? parseNum(el.value, 0, 1000, 2) : parseNum(el.value, 0, 10000, 0);
+    if (key === "w") s.edited = el.value.trim() !== "";
+    if (s.done && s[key] === null && !(key === "w" && EXERCISES[entry.exId].type === "bw")) {
+      s.done = false;
+      const row = el.closest(".set");
+      row.classList.remove("done");
+      row.querySelector('[data-act="check"]').classList.remove("on");
+    }
+    Storage.save();
   });
-  $("importYes").addEventListener("click", () => finishImport(true));
-  $("importNo").addEventListener("click", () => finishImport(false));
 
+  document.addEventListener("change", event => {
+    const el = event.target;
+    if (el.id === "importFile") {
+      const file = el.files[0];
+      el.value = "";
+      if (file) readImport(file);
+    } else if (el.id === "workoutDate") {
+      const a = state.activeWorkout;
+      if (Dates.isValid(el.value) && el.value <= Dates.today()) {
+        a.date = el.value;
+        a.exercises.forEach(e => { if (!e.sets.some(s => s.done)) e.mode = null; prefill(e); });
+        Storage.save();
+      }
+      render();
+    } else if (el.id === "wDate") {
+      if (!Dates.isValid(el.value)) return;
+      ui.formDate = el.value;
+      ui.weightMsg = state.bodyWeights[el.value] ? `Na ten dzień jest już wpis: ${kg1(state.bodyWeights[el.value])} kg.` : "";
+      render();
+    } else if (el.id === "goal") {
+      const goal = parseNum(el.value, 30, 300, 1);
+      if (goal !== null) { state.targetWeight = goal; Storage.save(); }
+      // deferred so a tap on another control is not lost to the re-render
+      setTimeout(render, 0);
+    }
+  });
+
+  document.addEventListener("submit", event => {
+    event.preventDefault();
+    const date = $("wDate").value || Dates.today();
+    const kg = parseNum($("wKg").value, 30, 300, 1);
+    if (!Dates.isValid(date) || date > Dates.today()) ui.weightMsg = "Wybierz datę nie późniejszą niż dzisiaj.";
+    else if (kg === null) ui.weightMsg = "Wpisz wagę od 30 do 300 kg.";
+    else {
+      const existed = state.bodyWeights[date] !== undefined;
+      state.bodyWeights[date] = kg;
+      ui.weightMsg = !Storage.save() ? "Nie udało się zapisać." : existed ? "Zaktualizowano wpis" : "Zapisano";
+      ui.formKg = ""; ui.formDate = null; ui.point = date;
+    }
+    if (document.activeElement) document.activeElement.blur();
+    render();
+  });
+
+  document.addEventListener("toggle", e => { if (e.target.id === "how") ui.howOpen = e.target.open; }, true);
   document.addEventListener("keydown", e => {
-    if (e.key === "Enter" && e.target.tagName === "INPUT") e.target.blur();
+    if (e.key === "Enter" && e.target.tagName === "INPUT" && !e.target.closest("form")) e.target.blur();
   });
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshToday(); });
-  window.addEventListener("pageshow", refreshToday);
-  setInterval(refreshToday, 60000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) renderTimer(); });
+  setInterval(renderTimer, 1000);
 
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   render();
   registerServiceWorker();
 }
 
-/* Offline support. Skipped for file:// and sandboxed previews, where it cannot work. */
+/* Skipped for file:// and sandboxed previews, where it cannot work. */
 function registerServiceWorker() {
   try {
     const local = ["localhost", "127.0.0.1"].includes(location.hostname);
     if (!("serviceWorker" in navigator) || !(location.protocol === "https:" || local)) return;
     navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).then(reg => {
-      // a Home Screen app can stay in memory for days, so check again on resume
-      document.addEventListener("visibilitychange", () => {
-        if (!document.hidden) reg.update().catch(() => {});
-      });
+      document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update().catch(() => {}); });
     }).catch(() => {});
   } catch (e) { /* the app works without it */ }
 }
