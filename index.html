@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Moje Treningi">
-<meta name="theme-color" content="#09090B">
+<meta name="theme-color" content="#070709">
 <meta name="color-scheme" content="dark">
 <meta name="format-detection" content="telephone=no">
 <title>Moje Treningi</title>
@@ -19,18 +19,20 @@
 <body>
 <div class="statusbar"></div>
 <main>
+  <header class="apphead"><svg class="mark" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5Q11 9 17.5 10Q11 11 10 17.5Q9 11 2.5 10Q9 9 10 2.5Z"/><path d="M3 15.5A9 4 -28 0 0 17 4.5"/></svg><span>MOJE TRENINGI // 01</span><span class="micro">SYS.LOCAL</span></header>
   <div class="card alert" id="alert" role="alert" hidden></div>
   <div id="view"></div>
 </main>
 
-<div class="activebar" id="activeBar" hidden><span id="barText"></span><button type="button" data-act="resume">Wróć</button></div>
+<div class="activebar" id="activeBar" hidden><i class="pulse" aria-hidden="true"></i><span id="barText"></span><button type="button" data-act="resume">Wróć</button></div>
 
 <nav>
-  <button type="button" data-act="tab" data-v="routines">Moje rutyny</button>
-  <button type="button" data-act="tab" data-v="history">Moje treningi</button>
-  <button type="button" data-act="tab" data-v="weight">Waga</button>
+  <button type="button" data-act="tab" data-v="routines"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16v4H4zM4 10h16v4H4zM4 16h16v4H4z"/></svg>Moje rutyny</button>
+  <button type="button" data-act="tab" data-v="history"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6M6 6v12M6 12h12M18 6v12M21 9v6"/></svg>Moje treningi</button>
+  <button type="button" data-act="tab" data-v="weight"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16M7 9l4 4 3-3 5 5M19 11v4h-4"/></svg>Waga</button>
 </nav>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
+<div class="overlay" id="preview" hidden></div>
 <script src="./app.js"></script>
 </body>
 </html>

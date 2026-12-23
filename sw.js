@@ -1,7 +1,7 @@
 "use strict";
 
-// Bump this on every deploy: gym-v2 -> gym-v3 -> gym-v4 ...
-const CACHE_VERSION = "gym-v2";
+// Bump this on every deploy: gym-v4 -> gym-v5 -> gym-v6 ...
+const CACHE_VERSION = "gym-v4";
 // Other projects on username.github.io share this origin, so keep the prefix.
 const PREFIX = "winter-arc-";
 const CACHE = CACHE_VERSION;
@@ -11,6 +11,7 @@ const TIMEOUT_MS = 3000;
 const CORE = ["./", "./index.html", "./styles.css", "./app.js", "./manifest.json"];
 const ICONS = ["./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 
+const STATIC = ["./exercises-sprite.webp"];   // required offline, served cache-first
 const absolute = path => new URL(path, self.location).href;
 const CODE_URLS = CORE.map(absolute);
 const ICON_URLS = ICONS.map(absolute);
@@ -19,7 +20,7 @@ const fresh = path => new Request(path, { cache: "reload" });   // skip the HTTP
 self.addEventListener("install", event => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE);
-    await cache.addAll(CORE.map(fresh));
+    await cache.addAll(CORE.concat(STATIC).map(fresh));
     // a missing icon must not block offline support
     await Promise.all(ICONS.map(path => cache.add(fresh(path)).catch(() => {})));
     await self.skipWaiting();
