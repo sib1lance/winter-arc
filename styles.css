@@ -170,13 +170,13 @@ input[inputmode],input[type=date],.num,.set .prev,.cards3 b,.sesshead b,.activeb
 .directive button.on{background:var(--accent-dim);border-color:var(--accent);color:var(--accent)}
 .row2 button.on{letter-spacing:.04em}
 
-/* sprite: every cell is 400 x 320 px (5:4) */
-.art{display:block;flex:none;aspect-ratio:5/4;border:1px solid var(--border);border-radius:3px;
-  background:#070709 url('./exercises-sprite.webp') no-repeat;background-size:500% 400%;background-origin:padding-box}
-.art.thumb{width:50px;height:40px}
-.art.mid{width:55px;height:44px}
-.art.tile{width:80px;height:64px;border-color:var(--border-strong)}
-.art.large{width:100%;max-width:250px;margin:12px auto;border-color:var(--border-strong)}
+/* raw 5x4 Gemini sheet cropped cleanly via <img> + transform */
+.art{position:relative;display:block;flex:none;overflow:hidden;aspect-ratio:4/3;border:1px solid var(--border);border-radius:3px;background:#070709;transform:translateZ(0)}
+.art>img{position:absolute;left:0;top:50%;display:block;max-width:none;height:auto;pointer-events:none;-webkit-user-select:none;user-select:none;-webkit-user-drag:none}
+.art.thumb{width:52px;height:39px}
+.art.mid{width:55px;height:41px}
+.art.tile{width:80px;height:60px;border-color:var(--border-strong)}
+.art.large{width:100%;max-width:260px;margin:12px auto;border-color:var(--border-strong)}
 .exhead{display:grid;grid-template-columns:80px minmax(0,1fr);gap:10px;align-items:start}
 .exhead.small{grid-template-columns:55px minmax(0,1fr);align-items:center}
 button.tilebtn{display:flex;flex-direction:column;align-items:center;gap:2px;padding:0;border:0;box-shadow:none;min-height:0}
