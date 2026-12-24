@@ -1,7 +1,7 @@
 "use strict";
 
 // Bump this on every deploy: gym-v4 -> gym-v5 -> gym-v6 ...
-const CACHE_VERSION = "gym-v4";
+const CACHE_VERSION = "gym-v5";
 // Other projects on username.github.io share this origin, so keep the prefix.
 const PREFIX = "winter-arc-";
 const CACHE = CACHE_VERSION;
@@ -11,7 +11,7 @@ const TIMEOUT_MS = 3000;
 const CORE = ["./", "./index.html", "./styles.css", "./app.js", "./manifest.json"];
 const ICONS = ["./icon-192.png", "./icon-512.png", "./apple-touch-icon.png"];
 
-const STATIC = ["./exercises-sprite.webp"];   // required offline, served cache-first
+const STATIC = ["./Gemini_Generated_Image_1cef75083175148d.jpeg"];   // required offline, served cache-first
 const absolute = path => new URL(path, self.location).href;
 const CODE_URLS = CORE.map(absolute);
 const ICON_URLS = ICONS.map(absolute);
