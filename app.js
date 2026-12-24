@@ -311,7 +311,8 @@ function renderAlert() {
 /* ----- exercise artwork ----- */
 const STAR = document.querySelector(".apphead .mark").outerHTML;
 const empty = text => `<p class="empty">${STAR}<span>${text}</span></p>`;
-/* Cells of exercises-sprite.webp (5 columns x 4 rows), read left to right; position = EX code. */
+/* Cells of the 5x4 Gemini sheet, read left to right; position = EX code. */
+const SPRITE_FILE = "Gemini_Generated_Image_1cef75083175148d.jpeg";
 const SPRITE = ["squat_barbell", "incline_bench_barbell", "tbar_row", "walking_lunges_db", "lateral_raise_db",
   "pallof_press", "deadlift_trap_bar", "ohp_barbell", "lat_pulldown_wide", "hip_thrust",
   "triceps_pushdown", "cable_bicep_curl", "farmers_walk", "light_squat_barbell", "incline_bench_db",
@@ -320,8 +321,11 @@ const exCode = id => "EX-" + String(SPRITE.indexOf(id) + 1).padStart(2, "0");
 function renderExerciseArt(exerciseId, sizeClass) {
   const i = SPRITE.indexOf(exerciseId);
   if (i < 0) return "";
-  const x = (i % 5) / 4 * 100, y = Math.floor(i / 5) / 3 * 100;
-  return `<span class="art ${sizeClass}" data-ex="${exerciseId}" aria-hidden="true" style="background-position:${x}% ${y.toFixed(4)}%"></span>`;
+  const col = i % 5, row = Math.floor(i / 5);
+  const cw = 0.174;                    // szerokość jednego kafelka (ułamek całego obrazka)
+  const x0 = 0.031 + col * 0.191;      // lewa krawędź kolumny (krok między kolumnami: 0.191)
+  const cy = 0.160 + row * 0.235;      // pionowy środek ilustracji (bez górnego napisu EX-XX)
+  return `<span class="art ${sizeClass}" data-ex="${exerciseId}" aria-hidden="true"><img src="./${SPRITE_FILE}" alt="" decoding="async" style="width:${(100 / cw).toFixed(2)}%;transform:translate(${(-x0 * 100).toFixed(3)}%,${(-cy * 100).toFixed(3)}%)"></span>`;
 }
 let previewOpener = null;
 
