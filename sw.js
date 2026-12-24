@@ -1,7 +1,7 @@
 "use strict";
 
 // Bump this on every deploy: gym-v4 -> gym-v5 -> gym-v6 ...
-const CACHE_VERSION = "gym-v7";
+const CACHE_VERSION = "gym-v8";
 // Other projects on username.github.io share this origin, so keep the prefix.
 const PREFIX = "winter-arc-";
 const CACHE = CACHE_VERSION;

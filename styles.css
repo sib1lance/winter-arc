@@ -55,10 +55,12 @@ input::-webkit-date-and-time-value{text-align:left}
 .empty{color:var(--text-muted);font-size:14px;padding:10px 0}
 
 .cues{list-style:none;margin-top:10px;border-top:1px solid var(--border)}
-.cues li{display:flex;gap:10px;align-items:center;font-size:14px;padding:8px 0;border-bottom:1px solid var(--border)}
-.cues li:last-child{border-bottom:0;padding-bottom:0}
-.cues div{min-width:0}
-.cues div>span{display:block;color:var(--text-muted);font-size:13px;margin-top:1px}
+.cues li{border-bottom:1px solid var(--border)}
+.cues li:last-child{border-bottom:0}
+.cues li:last-child button{padding-bottom:0}
+.cues button{display:flex;gap:10px;align-items:center;width:100%;min-height:44px;padding:8px 0;border:0;border-radius:0;box-shadow:none;text-align:left;font-size:14px}
+.cues .txt{flex:1;min-width:0}
+.cues .txt>span{display:block;color:var(--text-muted);font-size:13px;margin-top:1px}
 
 .sesshead{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .sesshead b{font-size:22px}
@@ -198,3 +200,23 @@ nav svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.5;st
 .c-dot{fill:var(--bg);stroke:var(--accent);stroke-width:1.5}
 .c-dot.sel{fill:var(--accent)}
 .readout{border:1px solid var(--border);border-radius:2px;background:var(--surface-2);padding:8px;font-size:13px}
+
+/* ===== clickable exercise titles and personal records ===== */
+.cues button::after,.exlink::after,.titlebtn::after{content:"›";color:var(--text-muted);font-size:18px;font-weight:400}
+button.titlebtn{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0;border:0;box-shadow:none;text-align:left;font-weight:600;color:var(--chrome)}
+button.exhead.small.exlink{width:100%;min-height:44px;padding:0;border:0;box-shadow:none;text-align:left;font-weight:600;color:var(--chrome);grid-template-columns:55px minmax(0,1fr) auto}
+.titletext{min-width:0}
+.titletext .sub{display:block;font-weight:400}
+.sheet:focus{outline:none}
+.sheet .tags{justify-content:center}
+.sheet h3{font-size:14px;text-align:left;margin-top:18px}
+.sheet details{text-align:left}
+.sheet .empty{padding:12px 0}
+.pr{background:var(--surface-2);border:1px solid var(--border);border-radius:3px;padding:10px 12px;margin-top:8px;text-align:left}
+.pr span,.pr small{display:block;font-size:12px;color:var(--text-muted)}
+.pr b{display:block;font:600 19px/1.35 var(--mono);color:var(--chrome);margin:3px 0 2px}
+.pr em{font:400 12px var(--mono);font-style:normal;color:var(--text-muted)}
+.recent{list-style:none;margin-top:8px;text-align:left}
+.recent li{padding:7px 0;border-top:1px solid var(--border);font-size:13px}
+.recent span{display:block;color:var(--text-muted)}
+.recent b{font:400 14px var(--mono)}
