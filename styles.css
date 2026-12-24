@@ -134,9 +134,7 @@ nav button[aria-current=page]::before{content:"";position:absolute;top:-1px;left
 
 /* ===== Dark Chrome details ===== */
 h1,h2,h3{color:var(--chrome)}
-.micro{font:10px/1.4 var(--mono);text-transform:uppercase;letter-spacing:.12em;color:var(--text-muted);white-space:nowrap}
 .apphead{display:flex;align-items:center;gap:8px;padding-bottom:10px;margin-bottom:14px;border-bottom:1px solid var(--border);font:11px var(--mono);letter-spacing:.12em;color:var(--chrome)}
-.apphead .micro{margin-left:auto}
 .mark{width:18px;height:18px;flex:none;overflow:visible;fill:var(--chrome)}
 .mark path+path{fill:none;stroke:var(--text-muted);stroke-width:1}
 .empty{display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center;padding:24px 12px}
@@ -158,7 +156,7 @@ h1,h2,h3{color:var(--chrome)}
 .overlay{position:fixed;inset:0;z-index:30;display:flex;overflow-y:auto;overscroll-behavior:contain;background:rgba(7,7,9,.92);cursor:pointer;
   padding:calc(var(--safe-top) + 16px) calc(var(--safe-right) + 16px) calc(var(--safe-bottom) + 16px) calc(var(--safe-left) + 16px)}
 .sheet{margin:auto;width:100%;max-width:340px;cursor:auto;text-align:center;background-color:var(--surface);border:1px solid var(--border-strong);border-radius:4px;padding:18px}
-.sheet h2{font-size:18px;margin-top:4px}
+.sheet h2{font-size:18px}
 .points{list-style:none;margin-top:10px;text-align:left}
 .points li{display:flex;justify-content:space-between;gap:10px;font-size:14px;padding:6px 0;border-top:1px solid var(--border)}
 

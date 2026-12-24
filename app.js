@@ -311,13 +311,12 @@ function renderAlert() {
 /* ----- exercise artwork ----- */
 const STAR = document.querySelector(".apphead .mark").outerHTML;
 const empty = text => `<p class="empty">${STAR}<span>${text}</span></p>`;
-/* Cells of the 5x4 Gemini sheet, read left to right; position = EX code. */
+/* Cells of the 5x4 Gemini sheet, read left to right. */
 const SPRITE_FILE = "Gemini_Generated_Image_1cef75083175148d.jpeg";
 const SPRITE = ["squat_barbell", "incline_bench_barbell", "tbar_row", "walking_lunges_db", "lateral_raise_db",
   "pallof_press", "deadlift_trap_bar", "ohp_barbell", "lat_pulldown_wide", "hip_thrust",
   "triceps_pushdown", "cable_bicep_curl", "farmers_walk", "light_squat_barbell", "incline_bench_db",
   "lat_pulldown_close", "face_pull", "suitcase_carry", "hanging_leg_raise"];
-const exCode = id => "EX-" + String(SPRITE.indexOf(id) + 1).padStart(2, "0");
 function renderExerciseArt(exerciseId, sizeClass) {
   const i = SPRITE.indexOf(exerciseId);
   if (i < 0) return "";
@@ -336,7 +335,6 @@ function openPreview(exId, index) {
     .map(([name, p]) => `<li><span>${name}</span><b>${kg1(p)} pkt</b></li>`).join("");
   previewOpener = index;
   $("preview").innerHTML = `<div class="sheet brk" role="dialog" aria-modal="true" aria-labelledby="previewTitle">
-    <p class="micro">${exCode(exId)} · SP//${state.activeWorkout.split}</p>
     <h2 id="previewTitle">${esc(x.name)}</h2>
     ${renderExerciseArt(exId, "large")}
     <p class="sub">${warm ? `${warm} rozgrz. + ` : ""}${working} rob. · ${rangeText(x)}${x.side ? " · " + x.side : ""}</p>
@@ -367,7 +365,7 @@ function viewRoutines() {
     const done = state.workouts.filter(w => w.split === s.id).map(w => w.date).sort();
     const running = active && active.split === s.id;
     return `<div class="card brk">
-      <div class="head"><h2>${s.name}</h2><span class="micro">SP//${s.id}</span></div>
+      <div class="head"><h2>${s.name}</h2></div>
       <p class="sub">${s.items.length} ćwiczeń · ${warm} rozgrz. + ${work} rob.</p>
       <p class="sub">${done.length ? "Ostatnio: " + Dates.long(done[done.length - 1]) : "Jeszcze nie wykonano"}</p>
       ${btn(running ? "resume" : "start", running ? "Wróć do treningu" : "Rozpocznij", `data-id="${s.id}"`, "wide on")}
@@ -417,7 +415,7 @@ function entryHtml(entry, ei) {
 
   return `<div class="card">
     <div class="exhead">
-      ${btn("gfx", renderExerciseArt(entry.exId, "tile") + `<span class="micro">${exCode(entry.exId)}</span>`, `data-id="${entry.exId}" data-gfx="${ei}" aria-label="Pokaż rysunek: ${esc(x.name)}"`, "tilebtn")}
+      ${btn("gfx", renderExerciseArt(entry.exId, "tile"), `data-id="${entry.exId}" data-gfx="${ei}" aria-label="Pokaż rysunek: ${esc(x.name)}"`, "tilebtn")}
       <div>
         <h3>${esc(x.name)}</h3>
         <p class="sub">${warm ? `${warm} rozgrz. + ` : ""}${working} rob. · ${rangeText(x)}</p>
@@ -440,7 +438,6 @@ function viewSession() {
   };
   return `${btn("list", "‹ Moje rutyny", "", "link")}
     <div class="card brk">
-      <p class="micro">SP//${a.split}</p>
       <div class="sesshead"><h1>${split(a.split).name}</h1><span class="rec"><i class="pulse" aria-hidden="true"></i><b id="elapsed"></b></span></div>
       <label class="field"><span>Data treningu</span><input type="date" id="workoutDate" value="${a.date}" max="${Dates.today()}"></label>
     </div>
@@ -470,7 +467,7 @@ function viewHistory() {
       <span class="meta">${minutes(w)} · ${num(t.volume, 0)} kg</span>
       <span class="meta">${t.muscles.slice(0, 3).map(m => `${m.name} ${pctText(m)}`).join(" · ")}</span>`, `data-id="${w.id}"`, "row");
   }).join("");
-  return `<div class="head"><h1>Moje treningi</h1><span class="micro">LOG.HIST</span></div>` +
+  return `<div class="head"><h1>Moje treningi</h1></div>` +
     (rows ? `<div class="card list">${rows}</div>` : empty("Nie masz jeszcze zapisanych treningów. Zacznij w zakładce „Moje rutyny”.")) +
     backupHtml();
 }
@@ -549,7 +546,7 @@ function viewWeight() {
       ${ui.confirm === "w" + p.date ? confirmBox("Usunąć ten pomiar?", "delWeightYes", at) : ""}`;
   }).join("");
 
-  return `<div class="head"><h1>Waga</h1><span class="micro">WT//${goal.toFixed(1)}</span></div>
+  return `<div class="head"><h1>Waga</h1></div>
     <form class="card" id="weightForm" novalidate>
       <label class="field" style="margin-top:0"><span>Data</span><input type="date" id="wDate" value="${ui.formDate || Dates.today()}" max="${Dates.today()}"></label>
       <label class="field"><span>Waga (kg)</span><input type="text" inputmode="decimal" id="wKg" autocomplete="off" enterkeyhint="done" placeholder="${latest === null ? "0,0" : kg1(latest)}" value="${esc(ui.formKg)}"></label>
@@ -603,8 +600,8 @@ function renderTimer() {
   document.body.classList.toggle("hasbar", !!a && !onSession);
   if (!a) return;
   const time = mmss(Math.max(0, (Date.now() - a.startedAt) / 1000));
-  $("barText").textContent = `REC ${time} · ${split(a.split).name}`;
-  if ($("elapsed")) $("elapsed").textContent = `REC ${time}`;
+  $("barText").textContent = `${time} · ${split(a.split).name}`;
+  if ($("elapsed")) $("elapsed").textContent = time;
 }
 
 /* ==========================================================
