@@ -248,6 +248,9 @@ const cleanName = v => typeof v === "string" ? v.trim().slice(0, 60) : "";
 const intIn = (v, min, max) => Number.isInteger(v) && v >= min && v <= max ? v : null;
 const uid = prefix => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
+/* An exercise may appear only once in a routine; the first line and its settings win. */
+const uniqueItems = items => items.filter((item, i) => items.findIndex(other => other.exId === item.exId) === i);
+
 /* One routine line (also the target snapshot kept with a workout), with every field made valid. */
 function cleanItem(raw, fallback = {}) {
   const x = EXERCISE_DB[raw.exId], bw = x.type === "bw";
@@ -312,7 +315,7 @@ const Storage = {
       .map(r => ({
         id: r.id, name: cleanName(r.name),
         folderId: folders.some(f => f.id === r.folderId) ? r.folderId : null,
-        items: r.items.filter(i => isObj(i) && Object.hasOwn(EXERCISE_DB, i.exId)).map(i => cleanItem(i))
+        items: uniqueItems(r.items.filter(i => isObj(i) && Object.hasOwn(EXERCISE_DB, i.exId)).map(i => cleanItem(i)))
       }));
   },
 
@@ -594,7 +597,7 @@ function routineCard(r) {
     <p class="sub">${done.length ? "Ostatnio: " + Dates.long(done[done.length - 1]) : "Jeszcze nie wykonano"}</p>
     ${btn(running ? "resume" : "start", running ? "Wróć do treningu" : "Rozpocznij", at + (r.items.length ? "" : " disabled"), "wide on")}
     <div class="row2">${btn("editRoutine", "Edytuj", at)}${btn("askRoutine", "Usuń", at, "quiet")}</div>
-    ${ui.confirm === "r" + r.id ? confirmBox(`Usunąć rutynę „${esc(r.name)}”? Zapisane treningi zostaną w historii.`, "deleteRoutine", at) : ""}
+    ${ui.confirm === "r" + r.id ? confirmBox(`Usunąć rutynę „${esc(r.name)}”?`, "deleteRoutine", at) : ""}
     <ul class="cues">${r.items.map((item, i) => `<li><button type="button" data-act="exInfo" data-id="${item.exId}" data-routine="${r.id}" data-i="${i}">${renderExerciseArt(item.exId, "thumb")}<span class="txt">${esc(EXERCISE_DB[item.exId].name)}<span>${cue(item)}</span></span></button></li>`).join("")}</ul>
   </div>`;
 }
@@ -611,13 +614,13 @@ function folderHtml(f) {
   const list = state.routines.filter(r => r.folderId === f.id);
   const open = !ui.collapsed.has(f.id), at = `data-id="${f.id}"`;
   const ask = list.length
-    ? `<div class="inline"><p>Usunąć folder „${esc(f.name)}”? W środku: ${routinesWord(list.length)}.</p><div class="stack">${btn("deleteFolder", "Usuń folder, zachowaj rutyny", at + ' data-v="keep"', "on")}${btn("deleteFolder", "Usuń folder razem z rutynami", at + ' data-v="all"')}${btn("cancel", "Anuluj")}</div></div>`
+    ? `<div class="inline"><p>Usunąć folder „${esc(f.name)}”? (Zawiera ${list.length} ${plural(list.length, "rutynę", "rutyny", "rutyn")})</p><div class="stack">${btn("deleteFolder", "Usuń folder i rutyny", at + ' data-v="all"')}${btn("deleteFolder", "Usuń tylko folder", at + ' data-v="keep"')}${btn("cancel", "Anuluj")}</div></div>`
     : confirmBox(`Usunąć folder „${esc(f.name)}”?`, "deleteFolder", at);
   return `<section class="folder">
     <div class="card">
       <button type="button" class="folderhead" data-act="toggleFolder" ${at} aria-expanded="${open}"><span><b>${esc(f.name)}</b><small>${routinesWord(list.length)}</small></span><i aria-hidden="true">${open ? "−" : "+"}</i></button>
-      ${open ? `${btn("newRoutine", "+ Dodaj rutynę do folderu", at, "wide")}
-      <div class="row2">${btn("renameFolder", "Zmień nazwę", at, "quiet")}${btn("askFolder", "Usuń folder", at, "quiet")}</div>` : ""}
+      ${open ? btn("newRoutine", "+ Dodaj rutynę do folderu", at, "wide") : ""}
+      <div class="row2">${btn("renameFolder", "Zmień nazwę", at, "quiet")}${btn("askFolder", "Usuń", at + ` aria-label="Usuń folder ${esc(f.name)}"`, "quiet")}</div>
       ${ui.confirm === "f" + f.id ? ask : ""}
     </div>
     ${ui.folderForm && ui.folderForm.id === f.id ? folderFormHtml() : ""}
@@ -640,6 +643,11 @@ function viewRoutines() {
 }
 
 /* ----- routine builder ----- */
+function addExerciseToRoutine(exId) {
+  if (ui.draft.items.some(i => i.exId === exId)) return;
+  ui.draft.items.push(draftItem(exId));
+}
+
 const draftDirty = () => JSON.stringify(ui.draft) !== ui.draftStart;
 
 function openBuilder(routine, folderId = null) {
@@ -696,6 +704,7 @@ function saveRoutine() {
   const d = ui.draft, name = cleanName(d.name);
   const whole = text => /^\s*\d{1,4}\s*$/.test(text) ? intIn(+text, 1, 1000) : null;
   if (!name) { ui.draftError = "Wpisz nazwę rutyny."; return; }
+  d.items = uniqueItems(d.items);
   if (!d.items.length) { ui.draftError = "Dodaj przynajmniej jedno ćwiczenie."; return; }
   const items = [];
   for (const item of d.items) {
@@ -725,10 +734,10 @@ function pickerMatches() {
 
 /* Only the list and the counter are redrawn, so the search field keeps its focus. */
 function renderPickerList() {
-  const count = id => ui.draft.items.filter(i => i.exId === id).length;
+  const added = new Set(ui.draft.items.map(i => i.exId));
   $("pickerList").innerHTML = pickerMatches().map(x => {
-    const n = count(x.id);
-    return `<li><button type="button" data-act="pick" data-id="${x.id}">${renderExerciseArt(x.id, "thumb")}<span class="txt">${esc(x.name)}<span>${x.category}</span></span><i class="${n ? "added" : ""}">${n ? "✓ " + n : "+"}</i></button></li>`;
+    const has = added.has(x.id);
+    return `<li><button type="button" data-act="pick" data-id="${x.id}"${has ? " disabled" : ""}>${renderExerciseArt(x.id, "thumb")}<span class="txt">${esc(x.name)}<span>${x.category}</span></span><i class="${has ? "added" : ""}">${has ? "✓ Dodano" : "+"}</i></button></li>`;
   }).join("") || '<li class="empty">Brak ćwiczeń pasujących do wyszukiwania.</li>';
   $("pickerDone").textContent = `Gotowe (${ui.draft.items.length})`;
   $("picker").querySelectorAll("[data-act=filter]").forEach(b => {
@@ -1237,7 +1246,7 @@ function init() {
     if (el.dataset.act === "closePicker") { closePicker(); return; }
     if (el.dataset.act === "filter") { ui.picker.filter = +el.dataset.v; renderPickerList(); $("pickerList").scrollTop = 0; return; }
     if (el.dataset.act === "pick") {
-      ui.draft.items.push(draftItem(el.dataset.id));
+      addExerciseToRoutine(el.dataset.id);
       const top = $("pickerList").scrollTop;
       renderPickerList();
       $("pickerList").scrollTop = top;

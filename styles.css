@@ -259,6 +259,8 @@ button.folderhead{display:flex;justify-content:space-between;align-items:center;
 .cues.picklist button{min-height:56px;padding:8px 0}
 .cues.picklist button::after{content:none}
 .picklist i{flex:none;min-width:36px;text-align:right;font:18px var(--mono);font-style:normal;color:var(--text-muted)}
-.picklist i.added{font-size:14px;color:var(--accent)}
+.picklist i.added{font-size:13px;color:var(--accent)}
+.cues.picklist button:disabled{opacity:1;color:var(--text-muted)}
+.picklist button:disabled .art{opacity:.4}
 .pickfoot .wide{margin-top:8px}
 .picker:has(input:focus) .picklist{padding-bottom:300px}
